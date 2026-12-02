@@ -105,9 +105,10 @@ if(NAVTOOLS_BUILD_PLUGIN)
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data/toolbar.svg"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/metadata.xml"
-      COMMAND ${CMAKE_COMMAND} -E tar "cfz" "${CMAKE_CURRENT_BINARY_DIR}/${NAVTOOLS_PKG_NAME}.tar.gz"
+      COMMAND ${CMAKE_COMMAND} -E chdir "${NAVTOOLS_PKG_DIR}"
+              ${CMAKE_COMMAND} -E tar "cfz" "${CMAKE_CURRENT_BINARY_DIR}/${NAVTOOLS_PKG_NAME}.tar.gz"
               --format=gnutar "${NAVTOOLS_PKG_NAME}"
-      WORKING_DIRECTORY "${NAVTOOLS_PKG_DIR}"
+      WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
       DEPENDS navtools_pi
       COMMENT "Gera o tarball do Plugin Manager (${NAVTOOLS_PKG_NAME}.tar.gz)"
       VERBATIM)
