@@ -105,6 +105,78 @@ jobs:
         shell: pwsh
         run: git push origin "${env:GITHUB_SHA}:refs/tags/latest" --force
 
+      # A release `latest` é sempre a mesma tag. O upload seguinte só
+      # sobrescreve assets com o mesmo nome, então tarballs de versões
+      # anteriores ficariam acumulados. Apaga o que não saiu deste build.
+      # Tag v* não entra aqui e segue só criando ou atualizando a própria release.
+      - name: Remover assets antigos da release latest
+        if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'tag')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_NO_UPDATE_NOTIFIER: "1"
+        run: |
+          $ErrorActionPreference = "Continue"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $repo = $env:GITHUB_REPOSITORY
+
+          $keep = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          $dll = Join-Path "build" (Join-Path "Release" "navtools_pi.dll")
+          if (-not (Test-Path -LiteralPath $dll)) {
+            throw "navtools_pi.dll do build atual nao encontrado."
+          }
+          [void]$keep.Add((Split-Path -Leaf $dll))
+
+          $tarballs = @(Get-ChildItem -Path "build" -Filter "navtools_pi-*.tar.gz" -File)
+          if ($tarballs.Count -eq 0) {
+            throw "Tarball navtools_pi-*.tar.gz do build atual nao encontrado."
+          }
+          foreach ($tarball in $tarballs) {
+            [void]$keep.Add($tarball.Name)
+          }
+          Write-Host ("Assets deste build: " + (($keep | Sort-Object) -join ", "))
+
+          $view = @(& gh release view latest --repo $repo --json tagName,assets 2>&1)
+          $viewCode = $LASTEXITCODE
+          $viewErr = @(
+            $view |
+              Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } |
+              ForEach-Object { $_.ToString() }
+          ) -join "`n"
+          if ($viewCode -ne 0) {
+            if ($viewErr -match "release not found") {
+              Write-Host "Release latest ainda nao existe; nada a remover."
+              exit 0
+            }
+            if ($viewErr) { Write-Host $viewErr }
+            throw "Falha ao listar os assets da release latest."
+          }
+
+          $viewOut = @(
+            $view |
+              Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
+              ForEach-Object { "$_" }
+          ) -join "`n"
+          $release = $viewOut | ConvertFrom-Json
+          if ($release.tagName -ne "latest") {
+            throw "gh release view latest devolveu a tag '$($release.tagName)' em vez de latest."
+          }
+
+          foreach ($asset in @($release.assets)) {
+            $name = [string]$asset.name
+            if ([string]::IsNullOrWhiteSpace($name)) { continue }
+            if ($keep.Contains($name)) {
+              Write-Host "Mantendo asset do build atual: $name"
+              continue
+            }
+            Write-Host "Removendo asset antigo: $name"
+            & gh release delete-asset latest $name --repo $repo -y
+            if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao remover o asset '$name' da release latest."
+            }
+          }
+
       - name: Publicar GitHub Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
