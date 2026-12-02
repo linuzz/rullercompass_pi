@@ -7,6 +7,23 @@ por vez.
 O alvo de uso a bordo é o **Windows x64**, com OpenCPN 5.8, 5.10 ou 5.12
 (API de plugin 1.18 ou mais nova). O mesmo código também compila no Linux.
 
+## Download
+
+O download mais fácil do Windows x64 está na aba
+[Releases](https://github.com/linuzz/rullercompass_pi/releases).
+
+Cada release anexa `navtools_pi.dll` e o pacote `navtools_pi-*.tar.gz`
+que o Plugin Manager do OpenCPN importa.
+
+- **Latest Windows x64 build** (tag `latest`): a DLL e o `.tar.gz` mais
+  recentes da `main`. Cada push na `main`, e cada disparo manual do
+  workflow, substitui esses arquivos pela compilação nova.
+- Tags `v*` (por exemplo `v1.0.0`): a release com o nome da tag, com os
+  binários daquela versão.
+
+Nos pull requests o workflow só guarda o artefato do Actions. A release
+não muda.
+
 ## O que aparece na carta
 
 **Régua paralela.** Uma reta na marcação verdadeira escolhida, de `0,0°` a
@@ -123,7 +140,12 @@ Saídas:
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
 `windows-2022`, com o Visual Studio 2022, roda os testes e publica a DLL e o
-tarball como artefato.
+tarball como artefato do Actions. Em push na `main`, em tags `v*` e no
+disparo manual, os mesmos arquivos vão para a aba
+[Releases](https://github.com/linuzz/rullercompass_pi/releases): a tag `v*`
+vira uma release com esse nome, e a `main` (ou o disparo manual) atualiza a
+release contínua **Latest Windows x64 build** (tag `latest`), sobrescrevendo
+os assets. Em pull request a release não é alterada.
 O mesmo workflow também compila o `.so` e os testes no Ubuntu 24.04.
 
 Um OpenCPN **32 bits** não carrega esta DLL. O instalador atual do OpenCPN
@@ -132,6 +154,8 @@ Um OpenCPN **32 bits** não carrega esta DLL. O instalador atual do OpenCPN
 
 ## Instalar no OpenCPN (Windows)
 
+Baixe o `.tar.gz` na aba
+[Releases](https://github.com/linuzz/rullercompass_pi/releases).
 Pelo Plugin Manager, que é o caminho previsto para o tarball:
 
 1. Abra **Opções → Plugins → Importar plugin**.

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
   workflow_dispatch:
 
@@ -11,6 +13,8 @@ jobs:
   windows-x64:
     name: DLL x64 e testes
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,6 +85,35 @@ jobs:
             build/metadata.xml
             build/Release/navtools_pi.dll
           if-no-files-found: error
+
+      # Push na main e workflow_dispatch atualizam a tag contínua `latest`.
+      # Tag v* publica a própria tag. Pull request não chega aqui.
+      - name: Apontar a tag latest para este commit
+        if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'tag')
+        shell: pwsh
+        run: git push origin "${env:GITHUB_SHA}:refs/tags/latest" --force
+
+      - name: Publicar GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'latest' }}
+          name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'Latest Windows x64 build' }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            build/Release/navtools_pi.dll
+            build/navtools_pi-*.tar.gz
+          body: |
+            Binários Windows x64 do NavTools para o OpenCPN.
+
+            - `navtools_pi.dll` — copiar para a pasta `plugins` do OpenCPN
+            - `navtools_pi-*.tar.gz` — importar em **Opções → Plugins → Importar plugin**
+
+            Commit: ${{ github.sha }}
+            Ref: `${{ github.ref_name }}`
 
   linux:
     name: Testes e plugin .so
