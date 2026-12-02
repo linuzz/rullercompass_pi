@@ -1,0 +1,106 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-x64:
+    name: DLL x64 e testes
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: wxWidgets 3.2.6 compartilhado (vc14x, Unicode)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "3.2.6"
+          $root = "C:\wxWidgets-$ver"
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $base = "https://github.com/wxWidgets/wxWidgets/releases/download/v$ver"
+          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-dev.7z" "$base/wxMSW-${ver}_vc14x_Dev.7z"
+          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-headers.7z" "$base/wxWidgets-${ver}-headers.7z"
+          7z x -y "-o$root" "$env:RUNNER_TEMP\wx-dev.7z" | Out-Null
+          7z x -y "-o$root" "$env:RUNNER_TEMP\wx-headers.7z" | Out-Null
+
+          $wxHeader = Get-ChildItem -Path $root -Recurse -Filter "wx.h" |
+            Where-Object { $_.Directory.Name -eq "wx" } |
+            Select-Object -First 1
+          if (-not $wxHeader) { throw "wx/wx.h nao encontrado no pacote do wxWidgets." }
+          $includeDir = $wxHeader.Directory.Parent.FullName
+          $wxRoot = Split-Path $includeDir -Parent
+
+          $setup = Get-ChildItem -Path $root -Recurse -Filter "setup.h" |
+            Where-Object { $_.FullName -match "mswu\\wx\\setup.h$" } |
+            Select-Object -First 1
+          if (-not $setup) { throw "setup.h da configuracao mswu nao encontrado." }
+          $libDir = $setup.Directory.Parent.Parent.FullName
+
+          "wxWidgets_ROOT_DIR=$wxRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "wxWidgets_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "wxWidgets_ROOT_DIR=$wxRoot"
+          Write-Host "wxWidgets_LIB_DIR=$libDir"
+          if (-not (Test-Path (Join-Path $libDir "wxmsw32u_core.lib"))) {
+            throw "wxmsw32u_core.lib nao esta em $libDir"
+          }
+
+      - name: Configurar
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DwxWidgets_ROOT_DIR="%wxWidgets_ROOT_DIR%"
+          -DwxWidgets_LIB_DIR="%wxWidgets_LIB_DIR%"
+          -DwxWidgets_CONFIGURATION=mswu
+          -DNAVTOOLS_BUILD_PLUGIN=ON
+          -DNAVTOOLS_BUILD_TESTS=ON
+
+      - name: Testes da geometria
+        run: cmake --build build --config Release --target navtools_tests && .\build\Release\navtools_tests.exe
+
+      - name: Plugin e tarball
+        run: cmake --build build --config Release --target package_plugin
+
+      - name: Artefato DLL e tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: navtools_pi-windows-x64
+          path: |
+            build/navtools_pi-*.tar.gz
+            build/metadata.xml
+            build/Release/navtools_pi.dll
+          if-no-files-found: error
+
+  linux:
+    name: Testes e plugin .so
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libwxgtk3.2-dev libgl1-mesa-dev libglu1-mesa-dev
+
+      - name: Compilar
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Testes
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Conferir create_pi
+        run: |
+          test -f build/libnavtools_pi.so
+          nm -D build/libnavtools_pi.so | grep -E "create_pi|destroy_pi"

@@ -1,0 +1,91 @@
+#pragma once
+
+#include "nav_geometry.h"
+#include "navtools_panel.h"
+#include "ocpn_headers.h"
+
+#include <map>
+
+class navtools_pi : public opencpn_plugin_118, public NavToolsHost {
+public:
+    explicit navtools_pi(void* plugin_manager);
+
+    int Init() override;
+    bool DeInit() override;
+    void LateInit() override;
+
+    int GetAPIVersionMajor() override;
+    int GetAPIVersionMinor() override;
+    int GetPlugInVersionMajor() override;
+    int GetPlugInVersionMinor() override;
+    int GetPlugInVersionPatch() override;
+    int GetPlugInVersionPost() override;
+    const char* GetPlugInVersionPre() override;
+    const char* GetPlugInVersionBuild() override;
+
+    wxBitmap* GetPlugInBitmap() override;
+    wxString GetCommonName() override;
+    wxString GetShortDescription() override;
+    wxString GetLongDescription() override;
+    int GetToolbarToolCount() override;
+    void OnToolbarToolCallback(int id) override;
+
+    void SetColorScheme(PI_ColorScheme scheme) override;
+    void SetCurrentViewPort(PlugIn_ViewPort& viewport) override;
+
+    bool RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) override;
+    bool RenderGLOverlay(wxGLContext* context, PlugIn_ViewPort* viewport) override;
+    bool RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* viewport, int canvas_index, int priority) override;
+    bool RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPort* viewport, int canvas_index, int priority) override;
+    bool MouseEventHook(wxMouseEvent& event) override;
+
+    void OnRulerEnabled(bool enabled) override;
+    void OnRulerBearing(double degrees) override;
+    void OnRulerCenter() override;
+    void OnCompassEnabled(bool enabled) override;
+    void OnCompassRadius(double radius_nm) override;
+    void OnCompassCenter() override;
+    void OnPanelClosed() override;
+
+private:
+    void LoadConfig();
+    void SaveConfig();
+    void EnsurePanel();
+    void ShowPanel(bool show);
+    void Remember(PlugIn_ViewPort* viewport);
+    void EnsureAnchors();
+    const PlugIn_ViewPort* ViewportForInput() const;
+    wxWindow* Canvas() const;
+    navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
+    void RefreshCanvases() const;
+    void CancelDrag(bool save);
+    wxFont LabelFont() const;
+    int InstallToolbarTool();
+
+    int m_tool_id = -1;
+    bool m_shutting_down = false;
+    bool m_panel_open = false;
+    int m_panel_x = -1;
+    int m_panel_y = -1;
+    NavToolsPanel* m_panel = nullptr;
+
+    bool m_ruler_enabled = false;
+    bool m_ruler_placed = false;
+    double m_bearing_deg = 0;
+    navtools::LatLon m_ruler_anchor;
+
+    bool m_compass_enabled = false;
+    bool m_compass_placed = false;
+    double m_radius_nm = 2;
+    navtools::LatLon m_compass_center;
+
+    PI_ColorScheme m_scheme = PI_GLOBAL_COLOR_SCHEME_DAY;
+    bool m_vp_valid = false;
+    PlugIn_ViewPort m_viewport{};
+    std::map<wxWindow*, PlugIn_ViewPort> m_viewports;
+
+    navtools::DragTarget m_drag = navtools::DragTarget::None;
+    navtools::Vec2 m_grab_px;
+    navtools::Vec2 m_grab_anchor_px;
+    navtools::LatLon m_grab_ll;
+};
