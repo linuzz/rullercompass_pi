@@ -96,7 +96,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 0; }
+int navtools_pi::GetPlugInVersionPatch() { return 1; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -119,7 +119,8 @@ wxString navtools_pi::GetLongDescription() {
         "e um compasso náutico com raio geodésico em milhas náuticas.\n\n"
         "Há uma régua e um compasso por vez. Os dois são arrastáveis e guardam a "
         "âncora em latitude e longitude, então acompanham o pan e o zoom.\n\n"
-        "Versão 1.0.0. API do OpenCPN 1.18, compatível com o OpenCPN 5.8, 5.10 e 5.12.");
+        "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
+        "No Windows, a DLL é Win32 para o OpenCPN oficial 5.12.");
 }
 
 int navtools_pi::GetToolbarToolCount() { return 1; }

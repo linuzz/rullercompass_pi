@@ -4,21 +4,23 @@ Plugin do [OpenCPN](https://opencpn.org) com duas ferramentas clássicas desenha
 sobre a carta, em modo simples: uma régua paralela e um compasso náutico ativos
 por vez.
 
-O alvo de uso a bordo é o **Windows x64**, com OpenCPN 5.8, 5.10 ou 5.12
-(API de plugin 1.18 ou mais nova). O mesmo código também compila no Linux.
+O alvo de uso a bordo é o **Windows Win32** do instalador oficial do
+OpenCPN 5.12.4 (`C:\Program Files (x86)\OpenCPN\`, wxWidgets 3.2.8,
+`wxmsw32u_core_vc14x.dll`). A API de plugin é a 1.18. O mesmo código também
+compila no Linux.
 
 ## Download
 
-O download mais fácil do Windows x64 está na aba
+O download mais fácil do Windows Win32 está na aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases).
 
 Cada release anexa `navtools_pi.dll` e o pacote `navtools_pi-*.tar.gz`
 que o Plugin Manager do OpenCPN importa.
 
-- **Latest Windows x64 build** (tag `latest`): a DLL e o `.tar.gz` mais
+- **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
   recentes da `main`. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
-- Tags `v*` (por exemplo `v1.0.0`): a release com o nome da tag, com os
+- Tags `v*` (por exemplo `v1.0.1`): a release com o nome da tag, com os
   binários daquela versão.
 
 Nos pull requests o workflow só guarda o artefato do Actions. A release
@@ -74,7 +76,7 @@ src/core/            geometria sem wxWidgets nem OpenCPN
 tests/test_geometry.cpp
 src/navtools_pi.*    plugin, painel, mouse e configuração
 src/overlay_draw.*   desenho DC e OpenGL
-libs/opencpn-api/    ocpn_plugin.h oficial da API 1.18 e opencpn.lib x64
+libs/opencpn-api/    ocpn_plugin.h oficial da API 1.18 e opencpn.lib Win32
 data/toolbar.svg
 cmake/metadata.xml.in
 .github/workflows/build-windows.yml
@@ -100,57 +102,69 @@ Os símbolos da API (`GetCanvasPixLL`, construtores de `opencpn_plugin_118`,
 …) ficam indefinidos de propósito e são resolvidos quando o OpenCPN carrega
 o `.so`. Para só a geometria, use `-DNAVTOOLS_BUILD_PLUGIN=OFF`.
 
-## Compilar a DLL no Windows x64
+## Compilar a DLL no Windows Win32
+
+O OpenCPN 5.12.4-0 oficial no Windows é um processo de **32 bits**. O log
+mostra `C:\Program Files (x86)\OpenCPN\` e
+`wxmsw32u_core_vc14x.dll` (sem sufixo `_x64`). Uma DLL x64 falha com
+`error 193: is not a valid Win32 application`.
 
 Pré-requisitos:
 
-- Visual Studio 2022, gerador **x64** (toolset MSVC v143, runtime `/MD`).
+- Visual Studio 2022, gerador **Win32** (toolset MSVC v143, runtime `/MD`).
 - CMake 3.16 ou mais novo.
 - Windows SDK, pelo OpenGL.
-- **wxWidgets 3.2.x compartilhado, Unicode, `vc14x_x64_dll`**. A série 3.2 é
-  compatível entre si. O workflow usa os binários oficiais 3.2.6
-  (`wxMSW-3.2.6_vc14x_x64_Dev.7z` e `wxWidgets-3.2.6-headers.7z`).
-- Não use wx estático nem `/MT`. A DLL tem de conversar com as
-  `wxmsw32u_*.dll` que acompanham o OpenCPN.
+- Python 3, para gravar o `metadata.xml` em Windows-1252.
+- **wxWidgets 3.2.8 compartilhado, Unicode, `vc14x_dll` (Win32)**. É a série
+  e o nome de DLL do OpenCPN 5.12.4 (`wxmsw32u_core_vc14x.dll` e
+  `wxbase32u_vc14x.dll`). O workflow usa
+  `wxMSW-3.2.8_vc14x_Dev.7z` e `wxWidgets-3.2.8-headers.7z`.
+- Não use wx estático, `/MT`, nem o diretório `vc14x_x64_dll`.
 
-A importação dos símbolos do OpenCPN já está em
-`libs/opencpn-api/msvc-wx33-x64/opencpn.lib` (API 1.18 oficial; o nome da
-pasta é o do [opencpn-libs](https://github.com/OpenCPN/opencpn-libs) para
-o build x64). Ela liga contra `opencpn.exe`. O código do plugin é compilado
-com os headers do wxWidgets 3.2, não com wx 3.3.
+A importação dos símbolos do OpenCPN está em
+`libs/opencpn-api/msvc-wx32/opencpn.lib` (API 1.18 oficial,
+[opencpn-libs](https://github.com/OpenCPN/opencpn-libs) `api-18/msvc-wx32`).
+Ela liga contra `opencpn.exe`.
 
-No prompt x64 do Visual Studio, com `WXWIN` apontando para a árvore extraída
-(onde existem `include\wx\wx.h` e `lib\vc14x_x64_dll\mswu\wx\setup.h`):
+No prompt **x86** do Visual Studio, com `WXWIN` apontando para a árvore
+extraída (onde existem `include\wx\wx.h` e `lib\vc14x_dll\mswu\wx\setup.h`):
 
 ```bat
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 ^
   -DwxWidgets_ROOT_DIR=%WXWIN% ^
-  -DwxWidgets_LIB_DIR=%WXWIN%\lib\vc14x_x64_dll ^
+  -DwxWidgets_LIB_DIR=%WXWIN%\lib\vc14x_dll ^
   -DwxWidgets_CONFIGURATION=mswu
 cmake --build build --config Release --target navtools_tests
 build\Release\navtools_tests.exe
 cmake --build build --config Release --target package_plugin
+dumpbin /headers build\Release\navtools_pi.dll
+dumpbin /dependents build\Release\navtools_pi.dll
 ```
+
+`dumpbin /headers` tem de mostrar `machine (x86)`. `dumpbin /dependents`
+tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
+`opencpn.exe`, e nenhuma DLL com sufixo `_x64`.
 
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.0_msvc-wx32-10-x86_64.tar.gz`
+- `build\navtools_pi-1.0.1_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
-`windows-2022`, com o Visual Studio 2022, roda os testes e publica a DLL e o
-tarball como artefato do Actions. Em push na `main`, em tags `v*` e no
-disparo manual, os mesmos arquivos vão para a aba
+`windows-2022`, com o Visual Studio 2022 em Win32, roda os testes, confere a
+DLL e o tarball, e publica os dois como artefato do Actions. Em push na
+`main`, em tags `v*` e no disparo manual, os mesmos arquivos vão para a aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases): a tag `v*`
 vira uma release com esse nome, e a `main` (ou o disparo manual) atualiza a
-release contínua **Latest Windows x64 build** (tag `latest`), sobrescrevendo
+release contínua **Latest Windows Win32 build** (tag `latest`), sobrescrevendo
 os assets. Em pull request a release não é alterada.
 O mesmo workflow também compila o `.so` e os testes no Ubuntu 24.04.
 
-Um OpenCPN **32 bits** não carrega esta DLL. O instalador atual do OpenCPN
-5.10 e 5.12 para Windows é 64 bits. O 5.8 oficial em muitos barcos ainda é
-32 bits: nesse caso é preciso o OpenCPN x64.
+Um OpenCPN **64 bits** não carrega esta DLL. O instalador oficial 5.12.4
+para Windows é 32 bits, mesmo quando o Windows é 64 bits. O campo
+`x86_64` no `OCPN_OSDetail` é a CPU da máquina; o alvo do plugin é
+`msvc-wx32` / `10` / `x86`, como no ShipDriver, no Watchdog e no OCPN Draw.
 
 ## Instalar no OpenCPN (Windows)
 
@@ -158,15 +172,27 @@ Baixe o `.tar.gz` na aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases).
 Pelo Plugin Manager, que é o caminho previsto para o tarball:
 
+Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
+`navtools_pi.dll` de `C:\Program Files (x86)\OpenCPN\plugins\` e de
+`%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
+arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
+ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
+sessão. A versão deste pacote é `1.0.1`, para o gerenciador tratar a
+troca como atualização em relação à `1.0.0`.
+
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.0_msvc-wx32-10-x86_64.tar.gz`.
-3. Ative **NavTools** na lista e reinicie o OpenCPN.
+2. Escolha `navtools_pi-1.0.1_msvc-wx32-10-x86.tar.gz`.
+3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 
 O metadata dentro do tarball declara API `1.18`, alvo `msvc-wx32`,
-versão de alvo `10` e arquitetura `x86_64`. Se o gerenciador recusar o
-pacote como incompatível, o OpenCPN instalado não é essa combinação
-(em geral por ser 32 bits ou anterior à API 1.18).
+versão de alvo `10`, arquitetura `x86` e a `tarball-url` da release
+`latest`. Sem essa URL o OpenCPN tenta instalar a partir de
+`plugins\cache\tarballs\` com o nome do arquivo vazio. O resumo em
+português vai no tarball em Windows-1252: o OpenCPN 5.12 mostra o texto
+do metadata com a página ANSI do Windows, e um arquivo UTF-8 aparece
+como `RÃ©gua`. Os textos da janela do plugin continuam UTF-8, lidos com
+`wxString::FromUTF8`, e o MSVC compila as fontes com `/utf-8`.
 
 Instalação manual, se preferir: copie `navtools_pi.dll` para a pasta
 `plugins` do OpenCPN (a do usuário, em

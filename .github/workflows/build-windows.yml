@@ -1,4 +1,4 @@
-name: Build Windows x64
+name: Build
 
 on:
   push:
@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  windows-x64:
-    name: DLL x64 e testes
+  windows-win32:
+    name: DLL Win32 e testes
     runs-on: windows-2022
     permissions:
       contents: write
@@ -19,21 +19,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: MSVC x64
+      - name: MSVC Win32
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: x64
+          arch: x86
 
-      - name: wxWidgets 3.2.6 compartilhado (vc14x, Unicode)
+      - name: wxWidgets 3.2.8 compartilhado (vc14x Win32, Unicode)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $ver = "3.2.6"
+          $ver = "3.2.8"
           $root = "C:\wxWidgets-$ver"
           if (Test-Path $root) { Remove-Item -Recurse -Force $root }
           New-Item -ItemType Directory -Path $root | Out-Null
           $base = "https://github.com/wxWidgets/wxWidgets/releases/download/v$ver"
-          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-dev.7z" "$base/wxMSW-${ver}_vc14x_x64_Dev.7z"
+          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-dev.7z" "$base/wxMSW-${ver}_vc14x_Dev.7z"
           curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-headers.7z" "$base/wxWidgets-${ver}-headers.7z"
           7z x -y "-o$root" "$env:RUNNER_TEMP\wx-dev.7z" | Out-Null
           7z x -y "-o$root" "$env:RUNNER_TEMP\wx-headers.7z" | Out-Null
@@ -46,11 +46,12 @@ jobs:
           $wxRoot = Split-Path $includeDir -Parent
 
           $setup = Get-ChildItem -Path $root -Recurse -Filter "setup.h" |
-            Where-Object { $_.FullName -match "mswu\\wx\\setup.h$" } |
+            Where-Object { $_.FullName -match 'vc14x_dll\\mswu\\wx\\setup.h$' -and $_.FullName -notmatch 'x64' } |
             Select-Object -First 1
-          if (-not $setup) { throw "setup.h da configuracao mswu nao encontrado." }
+          if (-not $setup) { throw "setup.h da configuracao Win32 mswu nao encontrado." }
           $libDir = $setup.Directory.Parent.Parent.FullName
-          if ($libDir -notmatch "x64") { throw "biblioteca wxWidgets x64 nao encontrada em $libDir" }
+          if ($libDir -match 'x64') { throw "biblioteca wxWidgets x64 selecionada por engano: $libDir" }
+          if ($libDir -notmatch 'vc14x_dll$') { throw "biblioteca wxWidgets Win32 nao encontrada em $libDir" }
 
           "wxWidgets_ROOT_DIR=$wxRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "wxWidgets_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -63,23 +64,34 @@ jobs:
       - name: Configurar
         shell: cmd
         run: >
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
           -DwxWidgets_ROOT_DIR="%wxWidgets_ROOT_DIR%"
           -DwxWidgets_LIB_DIR="%wxWidgets_LIB_DIR%"
           -DwxWidgets_CONFIGURATION=mswu
           -DNAVTOOLS_BUILD_PLUGIN=ON
           -DNAVTOOLS_BUILD_TESTS=ON
 
-      - name: Testes da geometria
-        run: cmake --build build --config Release --target navtools_tests && .\build\Release\navtools_tests.exe
+      - name: Testes da geometria e do metadata
+        shell: cmd
+        run: |
+          cmake --build build --config Release --target navtools_tests
+          .\build\Release\navtools_tests.exe
+          python tests\test_metadata_encoding.py
 
       - name: Plugin e tarball
+        shell: cmd
         run: cmake --build build --config Release --target package_plugin
+
+      - name: Conferir DLL Win32 e tarball
+        shell: cmd
+        run: |
+          python cmake\check_win32_dll.py build\Release\navtools_pi.dll
+          for %%f in (build\navtools_pi-*_msvc-wx32-10-x86.tar.gz) do python cmake\check_win_tarball.py %%f
 
       - name: Artefato DLL e tarball
         uses: actions/upload-artifact@v4
         with:
-          name: navtools_pi-windows-x64
+          name: navtools_pi-windows-win32
           path: |
             build/navtools_pi-*.tar.gz
             build/metadata.xml
@@ -98,7 +110,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'latest' }}
-          name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'Latest Windows x64 build' }}
+          name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'Latest Windows Win32 build' }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           overwrite_files: true
@@ -107,10 +119,19 @@ jobs:
             build/Release/navtools_pi.dll
             build/navtools_pi-*.tar.gz
           body: |
-            Binários Windows x64 do NavTools para o OpenCPN.
+            Binários Windows Win32 do NavTools para o OpenCPN 5.12.
+
+            O instalador oficial do OpenCPN 5.12.4 é 32 bits e fica em
+            `C:\Program Files (x86)\OpenCPN\`. A DLL é Win32 e liga com
+            `wxmsw32u_core_vc14x.dll` e `wxbase32u_vc14x.dll`.
 
             - `navtools_pi.dll` — copiar para a pasta `plugins` do OpenCPN
             - `navtools_pi-*.tar.gz` — importar em **Opções → Plugins → Importar plugin**
+
+            Antes de instalar por cima de uma tentativa anterior, feche o OpenCPN
+            e apague `navtools_pi.dll` antiga em
+            `C:\Program Files (x86)\OpenCPN\plugins\` e em
+            `%LOCALAPPDATA%\opencpn\plugins\`.
 
             Commit: ${{ github.sha }}
             Ref: `${{ github.ref_name }}`
@@ -133,7 +154,9 @@ jobs:
           cmake --build build -j
 
       - name: Testes
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          ctest --test-dir build --output-on-failure
+          python3 tests/test_metadata_encoding.py
 
       - name: Conferir create_pi
         run: |
