@@ -8,9 +8,10 @@
   <open-source>yes</open-source>
   <author>NavTools</author>
   <source>navtools_pi</source>
-  <info-url>https://opencpn.org</info-url>
+  <info-url>https://github.com/linuzz/rullercompass_pi</info-url>
   <description>Régua paralela na marcação verdadeira e compasso náutico com raio geodésico em milhas náuticas. Uma régua e um compasso, arrastáveis, com âncora em latitude e longitude.</description>
   <target>@NAVTOOLS_TARGET@</target>
   <target-version>@NAVTOOLS_TARGET_VERSION@</target-version>
   <target-arch>@NAVTOOLS_TARGET_ARCH@</target-arch>
+  <tarball-url>@NAVTOOLS_TARBALL_URL@</tarball-url>
 </plugin>

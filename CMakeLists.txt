@@ -1,11 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(navtools_pi VERSION 1.0.0 LANGUAGES CXX)
+project(navtools_pi VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# OpenCPN 5.12 no Windows é Win32 e carrega wxmsw32u_*_vc14x.dll com /MD.
+if(MSVC)
+  add_compile_options(/utf-8)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
 
 option(NAVTOOLS_BUILD_TESTS "Compila os testes da geometria náutica" ON)
 option(NAVTOOLS_BUILD_PLUGIN "Compila o plugin OpenCPN navtools_pi" ON)
@@ -40,7 +46,7 @@ if(NAVTOOLS_BUILD_PLUGIN)
     endif()
   endif()
 
-  find_package(wxWidgets REQUIRED COMPONENTS core base xml)
+  find_package(wxWidgets REQUIRED COMPONENTS core base)
   include(${wxWidgets_USE_FILE})
   find_package(OpenGL REQUIRED)
 
@@ -63,11 +69,11 @@ if(NAVTOOLS_BUILD_PLUGIN)
   if(MSVC)
     target_compile_options(navtools_pi PRIVATE /utf-8 /W3 /EHsc)
     target_compile_definitions(navtools_pi PRIVATE WXUSINGDLL UNICODE _UNICODE MAKING_PLUGIN NOMINMAX)
-    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-      message(FATAL_ERROR "navtools_pi para Windows é x64. Reconfigure com -A x64.")
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+      message(FATAL_ERROR "navtools_pi para o OpenCPN 5.12 no Windows é Win32. Reconfigure com -A Win32.")
     endif()
     target_link_libraries(navtools_pi PRIVATE
-                          "${CMAKE_CURRENT_SOURCE_DIR}/libs/opencpn-api/msvc-wx33-x64/opencpn.lib")
+                          "${CMAKE_CURRENT_SOURCE_DIR}/libs/opencpn-api/msvc-wx32/opencpn.lib")
     set_target_properties(navtools_pi PROPERTIES
                           PREFIX ""
                           OUTPUT_NAME "navtools_pi"
@@ -90,12 +96,20 @@ if(NAVTOOLS_BUILD_PLUGIN)
   if(WIN32)
     set(NAVTOOLS_TARGET "msvc-wx32")
     set(NAVTOOLS_TARGET_VERSION "10")
-    set(NAVTOOLS_TARGET_ARCH "x86_64")
+    set(NAVTOOLS_TARGET_ARCH "x86")
     set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
+    set(NAVTOOLS_TARBALL_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest/${NAVTOOLS_PKG_NAME}.tar.gz")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    # O template fica em UTF-8. O metadata empacotado sai em Windows-1252:
+    # o OpenCPN 5.12 mostra summary/description com wxString(const char*).
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/metadata.xml.in"
-                   "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml" @ONLY)
+                   "${CMAKE_CURRENT_BINARY_DIR}/metadata.utf8.xml" @ONLY)
     set(NAVTOOLS_PKG_DIR "${CMAKE_CURRENT_BINARY_DIR}/package")
     add_custom_target(package_plugin
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/cmake/write_win_metadata.py"
+              "${CMAKE_CURRENT_BINARY_DIR}/metadata.utf8.xml"
+              "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
       COMMAND ${CMAKE_COMMAND} -E rm -rf "${NAVTOOLS_PKG_DIR}"
       COMMAND ${CMAKE_COMMAND} -E rm -f "${CMAKE_CURRENT_BINARY_DIR}/${NAVTOOLS_PKG_NAME}.tar.gz"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data"

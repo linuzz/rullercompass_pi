@@ -7,3 +7,5 @@ Testing/
 *.user
 .vs/
 .cache/
+__pycache__/
+*.pyc
