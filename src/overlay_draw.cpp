@@ -1,5 +1,7 @@
 #include "overlay_draw.h"
 
+#include "label_texture.h"
+
 #include <wx/bitmap.h>
 #include <wx/dcmemory.h>
 #include <wx/image.h>
@@ -164,6 +166,8 @@ void DrawGlLabel(const wxString& text, int x, int y, const wxFont& font, const P
     GLuint texture = 0;
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
+    GLint unpack_alignment = 4;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -172,18 +176,27 @@ void DrawGlLabel(const wxString& text, int x, int y, const wxFont& font, const P
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
     glEnable(GL_TEXTURE_2D);
     glColor4ub(255, 255, 255, 255);
+    // (x, y) é o topo-esquerdo da caixinha. A primeira linha do wxImage fica em
+    // t = 0, então o topo da tela amostra t = 0. Ver LabelTextureCoord.
+    const int right = x + image.width;
+    const int bottom = y + image.height;
+    const LabelTexCoord top_left = LabelTextureCoord(LabelScreenCorner::TopLeft);
+    const LabelTexCoord top_right = LabelTextureCoord(LabelScreenCorner::TopRight);
+    const LabelTexCoord bottom_right = LabelTextureCoord(LabelScreenCorner::BottomRight);
+    const LabelTexCoord bottom_left = LabelTextureCoord(LabelScreenCorner::BottomLeft);
     glBegin(GL_QUADS);
-    glTexCoord2f(0.f, 1.f);
+    glTexCoord2f(top_left.s, top_left.t);
     glVertex2i(x, y);
-    glTexCoord2f(1.f, 1.f);
-    glVertex2i(x + image.width, y);
-    glTexCoord2f(1.f, 0.f);
-    glVertex2i(x + image.width, y + image.height);
-    glTexCoord2f(0.f, 0.f);
-    glVertex2i(x, y + image.height);
+    glTexCoord2f(top_right.s, top_right.t);
+    glVertex2i(right, y);
+    glTexCoord2f(bottom_right.s, bottom_right.t);
+    glVertex2i(right, bottom);
+    glTexCoord2f(bottom_left.s, bottom_left.t);
+    glVertex2i(x, bottom);
     glEnd();
     glDisable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment);
     glDeleteTextures(1, &texture);
 }
 
@@ -196,6 +209,10 @@ public:
         glPushMatrix();
         glLoadIdentity();
         glOrtho(0, width, height, 0, -1, 1);
+        // Uma matriz de textura deixada pelo OpenCPN voltaria a inverter o T.
+        glMatrixMode(GL_TEXTURE);
+        glPushMatrix();
+        glLoadIdentity();
         glMatrixMode(GL_MODELVIEW);
         glPushMatrix();
         glLoadIdentity();
@@ -210,6 +227,8 @@ public:
 
     ~GlRestore() {
         glMatrixMode(GL_MODELVIEW);
+        glPopMatrix();
+        glMatrixMode(GL_TEXTURE);
         glPopMatrix();
         glMatrixMode(GL_PROJECTION);
         glPopMatrix();

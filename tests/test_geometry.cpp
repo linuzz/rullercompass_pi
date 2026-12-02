@@ -1,3 +1,4 @@
+#include "label_texture.h"
 #include "nav_geometry.h"
 
 #include <cmath>
@@ -33,6 +34,31 @@ void ExpectNear(double actual, double expected, double eps, const char* text, in
 #define EXPECT_NEAR(actual, expected, eps) ExpectNear((actual), (expected), (eps), #actual " ~= " #expected, __LINE__)
 
 using namespace navtools;
+
+void TestLabelTextureOrientation() {
+    const LabelTexCoord top_left = LabelTextureCoord(LabelScreenCorner::TopLeft);
+    const LabelTexCoord top_right = LabelTextureCoord(LabelScreenCorner::TopRight);
+    const LabelTexCoord bottom_right = LabelTextureCoord(LabelScreenCorner::BottomRight);
+    const LabelTexCoord bottom_left = LabelTextureCoord(LabelScreenCorner::BottomLeft);
+
+    // glTexImage2D põe a linha 0 da memória (topo do wxImage) em t = 0.
+    // O topo da caixinha tem de amostrar essa linha; a base, a última.
+    auto memory_row = [](float t, int height) {
+        return static_cast<int>(std::lround(static_cast<double>(t) * (height - 1)));
+    };
+    constexpr int height = 8;
+    EXPECT(memory_row(top_left.t, height) == 0);
+    EXPECT(memory_row(top_right.t, height) == 0);
+    EXPECT(memory_row(bottom_left.t, height) == height - 1);
+    EXPECT(memory_row(bottom_right.t, height) == height - 1);
+
+    EXPECT(top_left.s == 0.f);
+    EXPECT(bottom_left.s == 0.f);
+    EXPECT(top_right.s == 1.f);
+    EXPECT(bottom_right.s == 1.f);
+    EXPECT(top_left.t < bottom_left.t);
+    EXPECT(top_left.s < top_right.s);
+}
 
 void TestAngles() {
     EXPECT_NEAR(NormalizeBearing(0), 0, 1e-12);
@@ -362,6 +388,7 @@ void TestScreenDirectionAndOverlay() {
 }  // namespace
 
 int main() {
+    TestLabelTextureOrientation();
     TestAngles();
     TestRhumbAndGeodesic();
     TestDatelineSplit();
