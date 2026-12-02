@@ -13,6 +13,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+// windows.h redefine DrawText como DrawTextW; o wxDC volta a ter DrawText.
+#include <wx/msw/winundef.h>
 #endif
 #include <GL/gl.h>
 
