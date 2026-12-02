@@ -1,14 +1,19 @@
 #pragma once
 
 #include "nav_geometry.h"
+#include "nav_session.h"
 #include "navtools_panel.h"
 #include "ocpn_headers.h"
 
 #include <map>
+#include <memory>
+
+struct ChartLockTimer;
 
 class navtools_pi : public opencpn_plugin_118, public NavToolsHost {
 public:
     explicit navtools_pi(void* plugin_manager);
+    ~navtools_pi() override;
 
     int Init() override;
     bool DeInit() override;
@@ -45,9 +50,17 @@ public:
     void OnCompassEnabled(bool enabled) override;
     void OnCompassRadius(double radius_nm) override;
     void OnCompassCenter() override;
+    void OnKeepTogether(bool enabled) override;
+    void OnSnapEnabled(bool enabled) override;
+    void OnChartLock(bool checked) override;
     void OnPanelClosed() override;
 
 private:
+    navtools::ToolSession Snapshot() const;
+    void ApplySession(const navtools::ToolSession& tools);
+    navtools::LatLon SnapDrag(navtools::DragTarget target,
+                              navtools::LatLon proposed,
+                              const PlugIn_ViewPort& viewport) const;
     void LoadConfig();
     void SaveConfig();
     void EnsurePanel();
@@ -59,6 +72,11 @@ private:
     navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
     void RefreshCanvases() const;
     void CancelDrag(bool save);
+    void PollChartLock();
+    void OnChartLockExpired();
+    void StartChartLockTimer();
+    void StopChartLockTimer();
+    double LockNowSeconds() const;
     wxFont LabelFont() const;
     int InstallToolbarTool();
 
@@ -78,6 +96,10 @@ private:
     bool m_compass_placed = false;
     double m_radius_nm = 2;
     navtools::LatLon m_compass_center;
+    bool m_keep_together = false;
+    bool m_snap_enabled = false;
+    navtools::ChartLockState m_chart_lock;
+    std::unique_ptr<ChartLockTimer> m_lock_timer;
 
     PI_ColorScheme m_scheme = PI_GLOBAL_COLOR_SCHEME_DAY;
     bool m_vp_valid = false;
@@ -88,4 +110,6 @@ private:
     navtools::Vec2 m_grab_px;
     navtools::Vec2 m_grab_anchor_px;
     navtools::LatLon m_grab_ll;
+    double m_grab_radius_nm = 0;
+    double m_grab_distance_nm = 0;
 };

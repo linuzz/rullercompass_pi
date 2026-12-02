@@ -20,7 +20,7 @@ que o Plugin Manager do OpenCPN importa.
 - **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
   recentes da `main`. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
-- Tags `v*` (por exemplo `v1.0.2`): a release com o nome da tag, com os
+- Tags `v*` (por exemplo `v1.0.3`): a release com o nome da tag, com os
   binários daquela versão.
 
 Nos pull requests o workflow só guarda o artefato do Actions. A release
@@ -45,6 +45,23 @@ mostra o valor, por exemplo `2.5 NM`.
 
 As duas podem ficar ligadas ao mesmo tempo. Continua havendo só uma de cada.
 
+**Juntas.** O painel tem a opção **Manter régua e compasso juntos**.
+Marcada, a régua passa pelo centro do compasso: arrastar a linha move o
+compasso, arrastar a cruz move a régua, e os dois ficam no mesmo ponto
+geográfico. A marcação verdadeira e o raio não mudam nesse arraste. Arrastar
+a circunferência só muda o raio. **Centralizar**, em qualquer um dos botões,
+põe os dois no centro da carta. Desmarcada, cada um volta a se mover sozinho.
+
+**Grudar.** Com os dois soltos, **Grudar na tangente/centro (ou Shift)** faz
+a linha da régua grudar no centro ou numa tangente do compasso, e a cruz do
+compasso grudar na linha, sempre no encaixe mais próximo (cerca de 16 pixels).
+Segurar Shift gruda só naquele arraste. A opção fica gravada.
+
+**Travar na carta.** **Travar na carta (ou Ctrl)** deixa a régua e o compasso
+desenhados, mas o clique atravessa os dois e chega no waypoint ou na rota que
+estiver por baixo. Segurar Ctrl faz o mesmo enquanto a tecla está presa.
+Marcado, solta sozinho depois de 10 minutos e não fica gravado entre sessões.
+
 ## Como usar
 
 1. Instale e ative o plugin (veja abaixo) e reinicie o OpenCPN se o botão
@@ -53,13 +70,24 @@ As duas podem ficar ligadas ao mesmo tempo. Continua havendo só uma de cada.
 3. Marque **Régua paralela**, escolha a marcação e, se quiser, **Centralizar**
    para pôr a linha no meio da carta visível.
 4. Marque **Compasso náutico**, escolha o raio em NM e centralize da mesma forma.
-5. Para mover: clique perto da linha (cerca de 8 pixels), na cruz do centro
-   ou na circunferência, e arraste. A marcação e o raio não mudam.
-6. Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam
+5. Para mover a régua, arraste a linha (cerca de 8 pixels). Para mover o
+   compasso, arraste a cruz do centro. Para mudar o raio, arraste a
+   circunferência. A marcação verdadeira não muda no arraste.
+6. Marque **Manter régua e compasso juntos** para os dois dividirem o mesmo
+   ponto. Arrastar um leva o outro; a circunferência continua só mudando o
+   raio. **Centralizar** em qualquer botão centraliza os dois. Desmarque para
+   soltar.
+7. **Grudar na tangente/centro (ou Shift)** cola a linha no centro ou na
+   tangente do compasso, e o compasso na linha. Shift faz o mesmo sem gravar.
+8. **Travar na carta (ou Ctrl)** deixa o clique passar para os objetos da
+   carta. Ctrl trava só enquanto está preso. O checkbox solta sozinho em
+   10 minutos e não é gravado.
+9. Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam
    com o pan e o zoom normais da carta.
 
-O painel, a marcação, o raio, as âncoras e a posição da janela são gravados
-no `wxFileConfig` do OpenCPN, em `/PlugIns/navtools_pi`.
+O painel, a marcação, o raio, as âncoras, manter os dois juntos, grudar e a
+posição da janela são gravados no `wxFileConfig` do OpenCPN, em
+`/PlugIns/navtools_pi`. Travar na carta não é gravado.
 
 Há desenho para os dois modos gráficos do OpenCPN no Windows: OpenGL
 (`RenderGLOverlay` / `RenderGLOverlayMultiCanvas`) e DC
@@ -72,7 +100,7 @@ A marcação é **verdadeira**. O plugin não aplica declinação magnética.
 ## Estrutura
 
 ```
-src/core/            geometria sem wxWidgets nem OpenCPN
+src/core/            geometria e acoplamento, sem wxWidgets nem OpenCPN
 tests/test_geometry.cpp
 src/navtools_pi.*    plugin, painel, mouse e configuração
 src/overlay_draw.*   desenho DC e OpenGL
@@ -84,8 +112,9 @@ cmake/metadata.xml.in
 
 A geometria testável cobre normalização de marcações, loxodromia, círculo
 geodésico em NM, recorte da reta na tela, quebra na antimeridiana, hit-test
-do arraste e a projeção de Mercator usada para conferir o ângulo da régua.
-No OpenCPN, quem projeta de verdade é `GetCanvasPixLL` / `GetCanvasLLPix`.
+do arraste, o acoplamento dos dois instrumentos e a projeção de Mercator
+usada para conferir o ângulo da régua. No OpenCPN, quem projeta de verdade é
+`GetCanvasPixLL` / `GetCanvasLLPix`.
 
 ## Compilar e testar no Linux
 
@@ -148,7 +177,7 @@ tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.2_msvc-wx32-10-x86.tar.gz`
+- `build\navtools_pi-1.0.3_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
@@ -177,11 +206,11 @@ Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
 `%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
 arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
 ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
-sessão. A versão deste pacote é `1.0.2`, para o gerenciador tratar a
-troca como atualização em relação à `1.0.1`.
+sessão. A versão deste pacote é `1.0.3`, para o gerenciador tratar a
+troca como atualização em relação à `1.0.2`.
 
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.2_msvc-wx32-10-x86.tar.gz`.
+2. Escolha `navtools_pi-1.0.3_msvc-wx32-10-x86.tar.gz`.
 3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(navtools_pi VERSION 1.0.2 LANGUAGES CXX)
+project(navtools_pi VERSION 1.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ endif()
 option(NAVTOOLS_BUILD_TESTS "Compila os testes da geometria náutica" ON)
 option(NAVTOOLS_BUILD_PLUGIN "Compila o plugin OpenCPN navtools_pi" ON)
 
-add_library(navtools_core STATIC src/core/nav_geometry.cpp)
+add_library(navtools_core STATIC src/core/nav_geometry.cpp src/core/nav_session.cpp)
 target_include_directories(navtools_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core")
 if(MSVC)
   target_compile_options(navtools_core PRIVATE /utf-8 /W4 /EHsc)

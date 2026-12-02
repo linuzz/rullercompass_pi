@@ -7,9 +7,12 @@
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
+#include <wx/timer.h>
 
-#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <functional>
+#include <string>
 
 namespace {
 
@@ -55,6 +58,26 @@ wxString ToolbarSvgPath() {
 
 }  // namespace
 
+struct ChartLockTimer : wxEvtHandler {
+    std::function<void()> fire;
+    wxTimer timer;
+
+    ChartLockTimer() {
+        timer.SetOwner(this);
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            if (fire) {
+                fire();
+            }
+        });
+    }
+
+    ~ChartLockTimer() override { timer.Stop(); }
+
+    void Arm(int milliseconds) { timer.Start(milliseconds, true); }
+
+    void Halt() { timer.Stop(); }
+};
+
 extern "C" NAVTOOLS_EXPORT opencpn_plugin* create_pi(void* plugin_manager) {
     return new navtools_pi(plugin_manager);
 }
@@ -62,6 +85,11 @@ extern "C" NAVTOOLS_EXPORT opencpn_plugin* create_pi(void* plugin_manager) {
 extern "C" NAVTOOLS_EXPORT void destroy_pi(opencpn_plugin* plugin) { delete plugin; }
 
 navtools_pi::navtools_pi(void* plugin_manager) : opencpn_plugin_118(plugin_manager) {}
+
+navtools_pi::~navtools_pi() {
+    m_shutting_down = true;
+    StopChartLockTimer();
+}
 
 int navtools_pi::Init() {
     LoadConfig();
@@ -72,6 +100,7 @@ int navtools_pi::Init() {
 
 bool navtools_pi::DeInit() {
     m_shutting_down = true;
+    StopChartLockTimer();
     CancelDrag(false);
     SaveConfig();
     if (m_tool_id >= 0) {
@@ -96,7 +125,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 2; }
+int navtools_pi::GetPlugInVersionPatch() { return 3; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -118,7 +147,9 @@ wxString navtools_pi::GetLongDescription() {
         "Desenha sobre a carta uma régua paralela na marcação verdadeira escolhida "
         "e um compasso náutico com raio geodésico em milhas náuticas.\n\n"
         "Há uma régua e um compasso por vez. Os dois são arrastáveis e guardam a "
-        "âncora em latitude e longitude, então acompanham o pan e o zoom.\n\n"
+        "âncora em latitude e longitude, então acompanham o pan e o zoom. "
+        "É possível mantê-los juntos, com a régua passando pelo centro do compasso, "
+        "grudar a linha na tangente e no centro, ou travar o clique na carta.\n\n"
         "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
         "No Windows, a DLL é Win32 para o OpenCPN oficial 5.12.");
 }
@@ -172,6 +203,15 @@ bool navtools_pi::RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPo
 }
 
 bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
+    PollChartLock();
+    const navtools::PointerDecision gate = navtools::DecideChartPointer(
+        m_drag != navtools::DragTarget::None, m_chart_lock, event.ControlDown(), LockNowSeconds());
+    if (gate.pass_to_chart) {
+        if (gate.end_drag) {
+            CancelDrag(true);
+        }
+        return false;
+    }
     if (event.GetWheelRotation() != 0) {
         CancelDrag(true);
         return false;
@@ -196,10 +236,20 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         }
         m_drag = hit;
         m_grab_px = mouse;
-        m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
-        wxPoint anchor_px;
-        GetCanvasPixLL(const_cast<PlugIn_ViewPort*>(viewport), &anchor_px, m_grab_ll.lat, m_grab_ll.lon);
-        m_grab_anchor_px = {static_cast<double>(anchor_px.x), static_cast<double>(anchor_px.y)};
+        if (hit == navtools::DragTarget::CompassRing) {
+            double lat = 0;
+            double lon = 0;
+            GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
+                           wxPoint(static_cast<int>(std::lround(mouse.x)), static_cast<int>(std::lround(mouse.y))), &lat,
+                           &lon);
+            m_grab_radius_nm = m_radius_nm;
+            m_grab_distance_nm = navtools::GeodesicDistanceNm(m_compass_center, {lat, lon});
+        } else {
+            m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
+            wxPoint anchor_px;
+            GetCanvasPixLL(const_cast<PlugIn_ViewPort*>(viewport), &anchor_px, m_grab_ll.lat, m_grab_ll.lon);
+            m_grab_anchor_px = {static_cast<double>(anchor_px.x), static_cast<double>(anchor_px.y)};
+        }
         wxWindow* canvas = Canvas();
         if (canvas && !canvas->HasCapture()) {
             canvas->CaptureMouse();
@@ -208,14 +258,35 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
     }
 
     if (m_drag != navtools::DragTarget::None && (event.Dragging() || event.LeftIsDown())) {
+        if (m_drag == navtools::DragTarget::CompassRing) {
+            double lat = 0;
+            double lon = 0;
+            GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
+                           wxPoint(static_cast<int>(std::lround(mouse.x)), static_cast<int>(std::lround(mouse.y))), &lat,
+                           &lon);
+            const double distance = navtools::GeodesicDistanceNm(m_compass_center, {lat, lon});
+            auto tools = Snapshot();
+            navtools::SetCompassRadius(tools, navtools::RadiusAfterRingDrag(m_grab_radius_nm, m_grab_distance_nm, distance));
+            ApplySession(tools);
+            if (m_panel) {
+                m_panel->SetRadiusNm(m_radius_nm);
+            }
+            RefreshCanvases();
+            return true;
+        }
         const navtools::Vec2 moved = navtools::MovedAnchorPixel(m_grab_anchor_px, m_grab_px, mouse);
         double lat = 0;
         double lon = 0;
         GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
                        wxPoint(static_cast<int>(std::lround(moved.x)), static_cast<int>(std::lround(moved.y))), &lat,
                        &lon);
-        navtools::LatLon& anchor = m_drag == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
-        anchor = {lat, lon};
+        navtools::LatLon proposed{lat, lon};
+        auto tools = Snapshot();
+        if (navtools::SnapGestureActive(tools, event.ShiftDown())) {
+            proposed = SnapDrag(m_drag, proposed, *viewport);
+        }
+        navtools::DragCoupledAnchor(tools, m_drag, proposed);
+        ApplySession(tools);
         RefreshCanvases();
         return true;
     }
@@ -248,9 +319,12 @@ void navtools_pi::OnRulerCenter() {
     if (!viewport) {
         return;
     }
-    m_ruler_enabled = true;
-    m_ruler_placed = true;
-    m_ruler_anchor = {viewport->clat, viewport->clon};
+    auto tools = Snapshot();
+    navtools::CenterCoupledTool(tools, navtools::DragTarget::Ruler, {viewport->clat, viewport->clon});
+    ApplySession(tools);
+    if (m_panel) {
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+    }
     SaveConfig();
     RefreshCanvases();
 }
@@ -266,7 +340,9 @@ void navtools_pi::OnCompassRadius(double radius_nm) {
     if (!std::isfinite(radius_nm)) {
         return;
     }
-    m_radius_nm = std::clamp(radius_nm, 0.01, 9999.0);
+    auto tools = Snapshot();
+    navtools::SetCompassRadius(tools, radius_nm);
+    ApplySession(tools);
     SaveConfig();
     RefreshCanvases();
 }
@@ -279,11 +355,95 @@ void navtools_pi::OnCompassCenter() {
     if (!viewport) {
         return;
     }
-    m_compass_enabled = true;
-    m_compass_placed = true;
-    m_compass_center = {viewport->clat, viewport->clon};
+    auto tools = Snapshot();
+    navtools::CenterCoupledTool(tools, navtools::DragTarget::CompassCenter, {viewport->clat, viewport->clon});
+    ApplySession(tools);
+    if (m_panel) {
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+    }
     SaveConfig();
     RefreshCanvases();
+}
+
+void navtools_pi::OnKeepTogether(bool enabled) {
+    auto tools = Snapshot();
+    navtools::SetKeepTogether(tools, enabled);
+    ApplySession(tools);
+    SaveConfig();
+    RefreshCanvases();
+}
+
+void navtools_pi::OnSnapEnabled(bool enabled) {
+    m_snap_enabled = enabled;
+    SaveConfig();
+}
+
+void navtools_pi::OnChartLock(bool checked) {
+    if (m_shutting_down) {
+        return;
+    }
+    if (checked) {
+        m_chart_lock = navtools::ArmChartLock(LockNowSeconds());
+        StartChartLockTimer();
+    } else {
+        m_chart_lock = navtools::DisarmChartLock();
+        StopChartLockTimer();
+    }
+    if (m_drag != navtools::DragTarget::None &&
+        navtools::ChartPointerBlocked(m_chart_lock, false, LockNowSeconds())) {
+        CancelDrag(true);
+    }
+}
+
+void navtools_pi::PollChartLock() {
+    if (!m_chart_lock.checked || m_shutting_down) {
+        return;
+    }
+    const navtools::ChartLockState next = navtools::AdvanceChartLock(m_chart_lock, LockNowSeconds());
+    if (next.checked) {
+        return;
+    }
+    m_chart_lock = next;
+    StopChartLockTimer();
+    if (m_panel) {
+        m_panel->SetChartLock(false);
+    }
+}
+
+void navtools_pi::OnChartLockExpired() {
+    if (m_shutting_down) {
+        return;
+    }
+    const double deadline = m_chart_lock.started_at + navtools::kChartLockSeconds;
+    m_chart_lock = navtools::AdvanceChartLock(m_chart_lock, deadline);
+    if (m_panel) {
+        m_panel->SetChartLock(m_chart_lock.checked);
+    }
+}
+
+void navtools_pi::StartChartLockTimer() {
+    if (m_shutting_down) {
+        return;
+    }
+    if (!m_lock_timer) {
+        m_lock_timer = std::make_unique<ChartLockTimer>();
+        m_lock_timer->fire = [this] { OnChartLockExpired(); };
+    }
+    const int milliseconds = static_cast<int>(navtools::kChartLockSeconds * 1000.0);
+    m_lock_timer->Arm(milliseconds);
+}
+
+void navtools_pi::StopChartLockTimer() {
+    if (!m_lock_timer) {
+        return;
+    }
+    m_lock_timer->fire = nullptr;
+    m_lock_timer->Halt();
+    m_lock_timer.reset();
+}
+
+double navtools_pi::LockNowSeconds() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 void navtools_pi::OnPanelClosed() {
@@ -306,33 +466,18 @@ void navtools_pi::LoadConfig() {
         return;
     }
     config->SetPath("/PlugIns/navtools_pi");
-    auto flag = [&](const wxString& key, bool fallback) {
-        long value = fallback ? 1 : 0;
-        config->Read(key, &value, value);
-        return value != 0;
-    };
-    m_ruler_enabled = flag("RulerEnabled", false);
-    config->Read("RulerBearing", &m_bearing_deg, 0.0);
-    m_bearing_deg = navtools::NormalizeBearing(m_bearing_deg);
-    config->Read("RulerLat", &m_ruler_anchor.lat, 0.0);
-    config->Read("RulerLon", &m_ruler_anchor.lon, 0.0);
-    m_ruler_placed = flag("RulerPlaced", false);
-    m_compass_enabled = flag("CompassEnabled", false);
-    config->Read("CompassRadiusNm", &m_radius_nm, 2.0);
-    if (!std::isfinite(m_radius_nm)) {
-        m_radius_nm = 2.0;
+    navtools::ConfigValues values;
+    for (const char* key : navtools::kPluginConfigKeys) {
+        wxString text;
+        if (config->Read(wxString::FromUTF8(key), &text)) {
+            values[key] = text.ToStdString();
+        }
     }
-    m_radius_nm = std::clamp(m_radius_nm, 0.01, 9999.0);
-    config->Read("CompassLat", &m_compass_center.lat, 0.0);
-    config->Read("CompassLon", &m_compass_center.lon, 0.0);
-    m_compass_placed = flag("CompassPlaced", false);
-    long panel_x = -1;
-    long panel_y = -1;
-    config->Read("PanelX", &panel_x, -1);
-    config->Read("PanelY", &panel_y, -1);
-    m_panel_x = static_cast<int>(panel_x);
-    m_panel_y = static_cast<int>(panel_y);
-    m_panel_open = flag("PanelOpen", false);
+    navtools::ToolSession tools = navtools::ImportPluginSettings(values);
+    if (tools.keep_together) {
+        navtools::AlignCoupled(tools);
+    }
+    ApplySession(tools);
 }
 
 void navtools_pi::SaveConfig() {
@@ -341,19 +486,14 @@ void navtools_pi::SaveConfig() {
         return;
     }
     config->SetPath("/PlugIns/navtools_pi");
-    config->Write("RulerEnabled", m_ruler_enabled ? 1 : 0);
-    config->Write("RulerBearing", m_bearing_deg);
-    config->Write("RulerLat", m_ruler_anchor.lat);
-    config->Write("RulerLon", m_ruler_anchor.lon);
-    config->Write("RulerPlaced", m_ruler_placed ? 1 : 0);
-    config->Write("CompassEnabled", m_compass_enabled ? 1 : 0);
-    config->Write("CompassRadiusNm", m_radius_nm);
-    config->Write("CompassLat", m_compass_center.lat);
-    config->Write("CompassLon", m_compass_center.lon);
-    config->Write("CompassPlaced", m_compass_placed ? 1 : 0);
-    config->Write("PanelX", m_panel_x);
-    config->Write("PanelY", m_panel_y);
-    config->Write("PanelOpen", m_panel_open ? 1 : 0);
+    const navtools::ConfigValues values = navtools::ExportPluginSettings(Snapshot());
+    for (const char* key : navtools::kPluginConfigKeys) {
+        const auto found = values.find(key);
+        if (found == values.end()) {
+            continue;
+        }
+        config->Write(wxString::FromUTF8(key), wxString::FromUTF8(found->second.c_str()));
+    }
     config->Flush();
 }
 
@@ -366,6 +506,8 @@ void navtools_pi::EnsurePanel() {
     state.ruler_bearing_deg = m_bearing_deg;
     state.compass_enabled = m_compass_enabled;
     state.compass_radius_nm = m_radius_nm;
+    state.keep_together = m_keep_together;
+    state.snap_enabled = m_snap_enabled;
     m_panel = new NavToolsPanel(Canvas(), this, state);
     DimeWindow(m_panel);
     if (m_panel_x >= 0 && m_panel_y >= 0) {
@@ -411,14 +553,43 @@ void navtools_pi::EnsureAnchors() {
     if (!m_vp_valid) {
         return;
     }
-    if (m_ruler_enabled && !m_ruler_placed) {
-        m_ruler_anchor = {m_viewport.clat, m_viewport.clon};
-        m_ruler_placed = true;
-    }
-    if (m_compass_enabled && !m_compass_placed) {
-        m_compass_center = {m_viewport.clat, m_viewport.clon};
-        m_compass_placed = true;
-    }
+    auto tools = Snapshot();
+    navtools::PlaceIfNeeded(tools, {m_viewport.clat, m_viewport.clon});
+    ApplySession(tools);
+}
+
+navtools::ToolSession navtools_pi::Snapshot() const {
+    navtools::ToolSession tools;
+    tools.ruler_enabled = m_ruler_enabled;
+    tools.ruler_placed = m_ruler_placed;
+    tools.ruler_anchor = m_ruler_anchor;
+    tools.ruler_bearing_deg = m_bearing_deg;
+    tools.compass_enabled = m_compass_enabled;
+    tools.compass_placed = m_compass_placed;
+    tools.compass_center = m_compass_center;
+    tools.compass_radius_nm = m_radius_nm;
+    tools.keep_together = m_keep_together;
+    tools.snap_enabled = m_snap_enabled;
+    tools.panel_x = m_panel_x;
+    tools.panel_y = m_panel_y;
+    tools.panel_open = m_panel_open;
+    return tools;
+}
+
+void navtools_pi::ApplySession(const navtools::ToolSession& tools) {
+    m_ruler_enabled = tools.ruler_enabled;
+    m_ruler_placed = tools.ruler_placed;
+    m_ruler_anchor = tools.ruler_anchor;
+    m_bearing_deg = tools.ruler_bearing_deg;
+    m_compass_enabled = tools.compass_enabled;
+    m_compass_placed = tools.compass_placed;
+    m_compass_center = tools.compass_center;
+    m_radius_nm = tools.compass_radius_nm;
+    m_keep_together = tools.keep_together;
+    m_snap_enabled = tools.snap_enabled;
+    m_panel_x = tools.panel_x;
+    m_panel_y = tools.panel_y;
+    m_panel_open = tools.panel_open;
 }
 
 const PlugIn_ViewPort* navtools_pi::ViewportForInput() const {
@@ -466,6 +637,33 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
         GetCanvasPixLL(&copy, &pixel, point.lat, point.lon);
         return navtools::Vec2{static_cast<double>(pixel.x), static_cast<double>(pixel.y)};
     });
+}
+
+navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
+                                         navtools::LatLon proposed,
+                                         const PlugIn_ViewPort& viewport) const {
+    auto project = [&viewport](navtools::LatLon point) {
+        wxPoint pixel;
+        GetCanvasPixLL(const_cast<PlugIn_ViewPort*>(&viewport), &pixel, point.lat, point.lon);
+        return navtools::Vec2{static_cast<double>(pixel.x), static_cast<double>(pixel.y)};
+    };
+    auto unproject = [&viewport](navtools::Vec2 pixel) {
+        double lat = 0;
+        double lon = 0;
+        GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(&viewport),
+                       wxPoint(static_cast<int>(std::lround(pixel.x)), static_cast<int>(std::lround(pixel.y))), &lat,
+                       &lon);
+        return navtools::LatLon{lat, lon};
+    };
+    if (target == navtools::DragTarget::Ruler) {
+        return navtools::SnapRulerToCompass(proposed, m_bearing_deg, m_compass_center, m_radius_nm, project, unproject,
+                                            viewport.rotation);
+    }
+    if (target == navtools::DragTarget::CompassCenter) {
+        return navtools::SnapCompassToRuler(proposed, m_radius_nm, m_ruler_anchor, m_bearing_deg, project, unproject,
+                                            viewport.rotation);
+    }
+    return proposed;
 }
 
 void navtools_pi::RefreshCanvases() const {

@@ -12,6 +12,8 @@ struct NavToolsState {
     double ruler_bearing_deg = 0;
     bool compass_enabled = false;
     double compass_radius_nm = 2.0;
+    bool keep_together = false;
+    bool snap_enabled = false;
 };
 
 class NavToolsHost {
@@ -23,6 +25,9 @@ public:
     virtual void OnCompassEnabled(bool enabled) = 0;
     virtual void OnCompassRadius(double radius_nm) = 0;
     virtual void OnCompassCenter() = 0;
+    virtual void OnKeepTogether(bool enabled) = 0;
+    virtual void OnSnapEnabled(bool enabled) = 0;
+    virtual void OnChartLock(bool checked) = 0;
     virtual void OnPanelClosed() = 0;
 };
 
@@ -31,11 +36,17 @@ public:
     NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state);
 
     void AllowDestroy();
+    void SetEnabledFlags(bool ruler, bool compass);
+    void SetRadiusNm(double radius_nm);
+    void SetChartLock(bool checked);
 
 private:
     void UpdateReadouts();
     void OnRulerToggle(wxCommandEvent& event);
     void OnCompassToggle(wxCommandEvent& event);
+    void OnKeepTogetherToggle(wxCommandEvent& event);
+    void OnSnapToggle(wxCommandEvent& event);
+    void OnChartLockToggle(wxCommandEvent& event);
     void OnRulerCenter(wxCommandEvent& event);
     void OnCompassCenter(wxCommandEvent& event);
     void OnClose(wxCloseEvent& event);
@@ -47,6 +58,9 @@ private:
     bool m_allow_destroy = false;
     wxCheckBox* m_ruler = nullptr;
     wxCheckBox* m_compass = nullptr;
+    wxCheckBox* m_together = nullptr;
+    wxCheckBox* m_snap = nullptr;
+    wxCheckBox* m_chart_lock = nullptr;
     wxSpinCtrlDouble* m_bearing = nullptr;
     wxSpinCtrlDouble* m_radius = nullptr;
     wxStaticText* m_bearing_readout = nullptr;
