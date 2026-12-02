@@ -90,9 +90,9 @@ Pré-requisitos:
 - Visual Studio 2022, gerador **x64** (toolset MSVC v143, runtime `/MD`).
 - CMake 3.16 ou mais novo.
 - Windows SDK, pelo OpenGL.
-- **wxWidgets 3.2.x compartilhado, Unicode, `vc14x_dll`**. A série 3.2 é
+- **wxWidgets 3.2.x compartilhado, Unicode, `vc14x_x64_dll`**. A série 3.2 é
   compatível entre si. O workflow usa os binários oficiais 3.2.6
-  (`wxMSW-3.2.6_vc14x_Dev.7z` e `wxWidgets-3.2.6-headers.7z`).
+  (`wxMSW-3.2.6_vc14x_x64_Dev.7z` e `wxWidgets-3.2.6-headers.7z`).
 - Não use wx estático nem `/MT`. A DLL tem de conversar com as
   `wxmsw32u_*.dll` que acompanham o OpenCPN.
 
@@ -103,12 +103,12 @@ o build x64). Ela liga contra `opencpn.exe`. O código do plugin é compilado
 com os headers do wxWidgets 3.2, não com wx 3.3.
 
 No prompt x64 do Visual Studio, com `WXWIN` apontando para a árvore extraída
-(onde existem `include\wx\wx.h` e `lib\vc14x_dll\mswu\wx\setup.h`):
+(onde existem `include\wx\wx.h` e `lib\vc14x_x64_dll\mswu\wx\setup.h`):
 
 ```bat
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
   -DwxWidgets_ROOT_DIR=%WXWIN% ^
-  -DwxWidgets_LIB_DIR=%WXWIN%\lib\vc14x_dll ^
+  -DwxWidgets_LIB_DIR=%WXWIN%\lib\vc14x_x64_dll ^
   -DwxWidgets_CONFIGURATION=mswu
 cmake --build build --config Release --target navtools_tests
 build\Release\navtools_tests.exe

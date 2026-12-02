@@ -29,7 +29,7 @@ jobs:
           if (Test-Path $root) { Remove-Item -Recurse -Force $root }
           New-Item -ItemType Directory -Path $root | Out-Null
           $base = "https://github.com/wxWidgets/wxWidgets/releases/download/v$ver"
-          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-dev.7z" "$base/wxMSW-${ver}_vc14x_Dev.7z"
+          curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-dev.7z" "$base/wxMSW-${ver}_vc14x_x64_Dev.7z"
           curl.exe -L --retry 5 --fail -o "$env:RUNNER_TEMP\wx-headers.7z" "$base/wxWidgets-${ver}-headers.7z"
           7z x -y "-o$root" "$env:RUNNER_TEMP\wx-dev.7z" | Out-Null
           7z x -y "-o$root" "$env:RUNNER_TEMP\wx-headers.7z" | Out-Null
@@ -46,6 +46,7 @@ jobs:
             Select-Object -First 1
           if (-not $setup) { throw "setup.h da configuracao mswu nao encontrado." }
           $libDir = $setup.Directory.Parent.Parent.FullName
+          if ($libDir -notmatch "x64") { throw "biblioteca wxWidgets x64 nao encontrada em $libDir" }
 
           "wxWidgets_ROOT_DIR=$wxRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "wxWidgets_LIB_DIR=$libDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
