@@ -56,6 +56,7 @@ jobs:
           }
 
       - name: Configurar
+        shell: cmd
         run: >
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
           -DwxWidgets_ROOT_DIR="%wxWidgets_ROOT_DIR%"
