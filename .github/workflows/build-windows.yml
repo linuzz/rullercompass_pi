@@ -166,12 +166,40 @@ jobs:
           path: build/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz
           if-no-files-found: error
 
-  # Os três builds sobem artefato também em pull request. A release só
-  # muda fora de pull request, quando a DLL Win32 e os dois tarballs Linux
-  # já existem. A limpeza da tag `latest` continua antes do upload.
+  android-arm64:
+    name: Tarball Android arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake python3 ca-certificates curl unzip git binutils
+
+      - name: Compilar e empacotar
+        run: bash ci/build-android-arm64.sh
+
+      - name: Validar tarball
+        run: python3 cmake/check_linux_tarball.py build-android/navtools_pi-*_android-arm64-16-arm64.tar.gz
+
+      - name: Artefato tarball Android
+        uses: actions/upload-artifact@v4
+        with:
+          name: navtools_pi-android-arm64
+          path: build-android/navtools_pi-*_android-arm64-16-arm64.tar.gz
+          if-no-files-found: error
+
+  # Os builds sobem artefato também em pull request. A release só
+  # muda fora de pull request, quando a DLL Win32, os dois tarballs Linux
+  # e o tarball Android já existem. A limpeza da tag `latest` continua
+  # antes do upload.
   release:
     name: Publicar release
-    needs: [windows-win32, linux, linux-flatpak]
+    needs: [windows-win32, linux, linux-flatpak, android-arm64]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
@@ -197,6 +225,7 @@ jobs:
           compgen -G 'release/navtools_pi-*_msvc-wx32-10-x86.tar.gz' >/dev/null
           compgen -G 'release/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz' >/dev/null
           compgen -G 'release/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_android-arm64-16-arm64.tar.gz' >/dev/null
 
       - name: Apontar a tag latest para este commit
         if: github.event_name != 'push' || github.ref_type != 'tag'
@@ -274,6 +303,11 @@ jobs:
 
             - `navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz` — Ubuntu 24.04 nativo, wxWidgets 3.2
             - `navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz` — Flatpak oficial (`org.freedesktop.Platform` 25.08)
+
+            Android arm64, para o OpenCPN 5.14 em tablet e celular
+            (`android-arm64` / `16` / `arm64`):
+
+            - `navtools_pi-*_android-arm64-16-arm64.tar.gz`
 
             Antes de instalar por cima de uma tentativa anterior no Windows, feche o OpenCPN
             e apague `navtools_pi.dll` antiga em

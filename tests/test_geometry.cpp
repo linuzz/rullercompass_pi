@@ -3,6 +3,7 @@
 #include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
+#include "panel_layout.h"
 
 #include <clocale>
 #include <cmath>
@@ -2250,6 +2251,19 @@ void TestDisplayedDecimalPoint() {
     std::setlocale(LC_ALL, saved_c.c_str());
 }
 
+void TestTouchLayout() {
+    EXPECT(navtools::ChooseMarksPanePlacement(800, 320, 280, 24) == navtools::MarksPanePlacement::Beside);
+    EXPECT(navtools::ChooseMarksPanePlacement(360, 320, 280, 24) == navtools::MarksPanePlacement::Below);
+    EXPECT(navtools::ChooseMarksPanePlacement(400, 200, 200, 0) == navtools::MarksPanePlacement::Beside);
+    EXPECT(navtools::ChooseMarksPanePlacement(399, 200, 200, 0) == navtools::MarksPanePlacement::Below);
+    EXPECT(navtools::ChooseMarksPanePlacement(0, 200, 200, 16) == navtools::MarksPanePlacement::Beside);
+    EXPECT(navtools::ChooseMarksPanePlacement(-1, 10, 10, 0) == navtools::MarksPanePlacement::Beside);
+    EXPECT(navtools::DecideTouchPlace(false, true, true) == navtools::TouchPlaceDecision::Pass);
+    EXPECT(navtools::DecideTouchPlace(true, false, true) == navtools::TouchPlaceDecision::Pass);
+    EXPECT(navtools::DecideTouchPlace(true, true, false) == navtools::TouchPlaceDecision::Pass);
+    EXPECT(navtools::DecideTouchPlace(true, true, true) == navtools::TouchPlaceDecision::Place);
+}
+
 int RunPencilTests();
 
 int main() {
@@ -2273,6 +2287,7 @@ int main() {
     TestDialogAndShipCentre();
     TestModeButtonAndErblIcon();
     TestDisplayedDecimalPoint();
+    TestTouchLayout();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

@@ -69,6 +69,7 @@ public:
     void OnPencilRename(const std::string& id, const std::string& name) override;
     void OnPencilDelete(const std::string& id) override;
     void OnPencilDeleteAll() override;
+    void OnCenterErblTouch(bool armed) override;
 
 private:
     navtools::ToolSession Snapshot() const;
@@ -113,6 +114,7 @@ private:
     navtools::ChartClickCapture m_chart_click;
     bool m_shutting_down = false;
     bool m_panel_open = false;
+    bool m_center_touch_armed = false;
     bool m_center_on_next_view = false;
     int m_panel_x = -1;
     int m_panel_y = -1;

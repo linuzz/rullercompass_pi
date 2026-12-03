@@ -52,6 +52,9 @@ public:
     virtual void OnPencilRename(const std::string& id, const std::string& name) = 0;
     virtual void OnPencilDelete(const std::string& id) = 0;
     virtual void OnPencilDeleteAll() = 0;
+    // No Android, o painel arma o próximo toque na carta. No desktop o botão
+    // não existe e isto não é chamado; o menu de contexto continua o caminho.
+    virtual void OnCenterErblTouch(bool armed) = 0;
 };
 
 class NavToolsPanel : public wxFrame {
@@ -66,6 +69,8 @@ public:
     void SetShipCentreMode(bool centred);
     void RestyleShipCentreButtons();
     void SetPencilMarks(const std::vector<PencilListEntry>& entries);
+    void SetCenterTouchArmed(bool armed);
+    void KeepInsideWorkArea();
 
 private:
     void UpdateReadouts();
@@ -89,6 +94,8 @@ private:
     void OnPencilEdit(wxCommandEvent& event);
     void OnPencilDelete(wxCommandEvent& event);
     void OnPencilDeleteAll(wxCommandEvent& event);
+    void OnCenterHere(wxCommandEvent& event);
+    void ApplyTouchMarksLayout();
     void RebuildPencilList();
     void ApplyPencilList(const std::vector<PencilListEntry>& entries);
     const std::string* PencilIdOf(wxWindow* window) const;
@@ -112,12 +119,17 @@ private:
     wxButton* m_compass_center = nullptr;
     wxButton* m_save_mark = nullptr;
     wxButton* m_toggle_marks = nullptr;
+    wxButton* m_center_here = nullptr;
+    wxWindow* m_controls_host = nullptr;
+    wxScrolledWindow* m_controls_scroll = nullptr;
+    wxPanel* m_controls = nullptr;
     wxPanel* m_marks_side = nullptr;
     wxScrolledWindow* m_marks_scroll = nullptr;
     wxBoxSizer* m_marks_rows = nullptr;
     wxStaticText* m_marks_empty = nullptr;
     wxButton* m_delete_all = nullptr;
     bool m_marks_open = false;
+    bool m_center_touch_armed = false;
     int m_pencil_generation = 0;
     std::vector<PencilListEntry> m_pencil_entries;
     std::vector<std::string> m_row_ids;

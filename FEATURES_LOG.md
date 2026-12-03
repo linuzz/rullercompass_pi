@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL e do empacotamento Linux do Plugin Manager. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL, do empacotamento Linux do Plugin Manager e do suporte Android. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -23,8 +23,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Plugin OpenCPN `navtools_pi`: uma régua paralela e um compasso náutico sobre a carta. Ver [1.0.0](#v100-plugin).
 - Build Windows Win32 para o OpenCPN 5.12 oficial, com o metadata que o Plugin Manager instala e o português da lista de plugins legível. Ver [1.0.1](#v101-win32). Substitui o alvo Windows x64 da publicação inicial.
 - Rótulos desenhados na carta na orientação certa, no OpenGL e no DC. Ver [1.0.2](#v102-rotulos).
-- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows e, desde o pedido do empacotamento Linux, os tarballs Ubuntu e Flatpak. Ver [1.0.0, release](#v100-release) e [Linux, fase 1](#linux-fase1).
-- Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows e os tarballs Linux. Ver [PR #5](#pr5-latest) e [Linux, fase 1](#linux-fase1).
+- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows, os tarballs Ubuntu e Flatpak e, desde o suporte Android, o tarball `android-arm64`. Ver [1.0.0, release](#v100-release), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
+- Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows, os tarballs Linux e o tarball Android. Ver [PR #5](#pr5-latest), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
 - Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
 - Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
 - Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
@@ -42,6 +42,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
 - Gravar a marcação atual do ERBL na carta, em cinza claro, fixa em latitude e longitude, com o gerenciador lateral das marcações salvas. Ver [marcações gravadas](#lapis).
 - Tarballs Linux do Plugin Manager, instaláveis por **Opções → Plugins → Importar plugin**: Ubuntu 24.04 (`ubuntu-x86_64` / `24.04` / `x86_64`) e Flatpak oficial (`flatpak-x86_64` / `25.08` / `x86_64`). Ver [Linux, fase 1](#linux-fase1).
+- Suporte ao Android em tablet e celular: desenho do overlay em OpenGL ES 2, painel que cabe na tela e aceita toque para **Centralizar ERBL aqui**, e tarball `android-arm64` / `16` / `arm64`. O desktop registrado acima não muda. Ver [Android, fase 2](#android-fase2).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -118,7 +119,7 @@ O que permanece:
 **Pedido:** na release contínua `latest`, os `.tar.gz` de versões anteriores se acumulavam (`navtools_pi-1.0.0_…`, `navtools_pi-1.0.1_…`, `navtools_pi-1.0.2_…` juntos), porque o upload só substitui arquivos com o mesmo nome.
 
 - Antes de publicar a release `latest`, o workflow remove os assets antigos que não fazem parte do build atual.
-- Depois da publicação, a `latest` mostra apenas a versão mais recente. Na época deste pedido isso era `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz` e `navtools_pi.dll`. O conjunto de arquivos foi **ampliado** pelo [empacotamento Linux](#linux-fase1): entram também os tarballs Ubuntu e Flatpak dessa compilação. A limpeza não muda. O que não saiu do build atual sai da `latest`.
+- Depois da publicação, a `latest` mostra apenas a versão mais recente. Na época deste pedido isso era `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz` e `navtools_pi.dll`. O conjunto de arquivos foi **ampliado** pelo [empacotamento Linux](#linux-fase1) e pelo [suporte Android](#android-fase2): entram também os tarballs Ubuntu, Flatpak e `android-arm64` dessa compilação. A limpeza não muda. O que não saiu do build atual sai da `latest`.
 - Tags `v*` continuam só criando ou atualizando a release daquela tag, sem mexer nas outras.
 
 <a id="v103-acoplar"></a>
@@ -413,7 +414,24 @@ Gerenciador, no próprio `NavToolsPanel`, aberto para o lado por **Show markings
 - `cmake/check_linux_tarball.py` confere o metadata UTF-8, o `.so` com `create_pi` e `destroy_pi`, os três SVG e os dois catálogos.
 - O job **Testes e plugin .so** compila, testa, empacota e valida o tarball Ubuntu e o sobe como artefato. O job **DLL Win32 e testes** não muda de nome nem de binário.
 - O Flatpak é compilado dentro do `org.opencpn.OpenCPN` do Flathub, na runtime `org.freedesktop.Platform` **25.08** (o app publicado é o OpenCPN 5.14.2). O alvo é `flatpak-x86_64` / `25.08` / `x86_64`. A runtime 24.08 era a do OpenCPN 5.12; o Plugin Manager compara a versão major e recusa um tarball 24.08 nesse app. O `.so` liga em `libwx_gtk3u_core-3.2.so.0` e `libwx_baseu-3.2.so.0`, as bibliotecas desse OpenCPN. O job valida o tarball e o sobe como artefato.
-- A release `latest` e as tags `v*` publicam os dois tarballs Linux junto com `navtools_pi.dll` e o tarball Windows. Em pull request a release não muda. A limpeza da `latest` continua a do [PR #5](#pr5-latest), agora com os arquivos Linux no conjunto que permanece.
+- A release `latest` e as tags `v*` publicam os dois tarballs Linux junto com `navtools_pi.dll` e o tarball Windows. Em pull request a release não muda. A limpeza da `latest` continua a do [PR #5](#pr5-latest), agora com os arquivos Linux no conjunto que permanece. O [suporte Android](#android-fase2) acrescenta o tarball `android-arm64` a esse mesmo conjunto.
+
+<a id="android-fase2"></a>
+
+### Android, fase 2 — tablet e celular
+
+**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`. Não muda o desenho desktop (OpenGL de compatibilidade e DC), o arraste, o snap, a trava, o CENT, o menu de contexto, os números, o ícone ERBL, as marcações gravadas no desktop, nem os tarballs Windows, Ubuntu e Flatpak. O gerenciador das marcações continua abrindo para o lado no desktop, como nas [marcações gravadas](#lapis).
+
+**Pedido:** suporte ao Android (tablet e celular) para o plugin, com overlay em OpenGL ES 2, painel utilizável no toque e em tela estreita, e tarball oficial `android-arm64`.
+
+- O OpenCPN no Android desenha com OpenGL ES 2 (`ocpnUSE_GLES`, `USE_ANDROID_GLES2`, `__OCPN__ANDROID__`). Nesse alvo não há `glBegin`/`glEnd`, `GL_QUADS`, pilha de atributos ou de matrizes, `glOrtho` nem `GL_CLAMP`. `DrawOverlayGL` e `DrawPencilGL` passam a shaders e `glDrawArrays`: linha sólida, recíproca tracejada (os pedaços já vêm partidos), halo, arcos de 15°, círculo geodésico e a textura dos rótulos com `GL_CLAMP_TO_EDGE`. A orientação dos rótulos continua a da [1.0.2](#v102-rotulos). O desktop permanece no OpenGL de compatibilidade e no DC.
+- Em `__OCPN__ANDROID__` e `__WXQT__`, o `NavToolsPanel` não usa `wxFRAME_TOOL_WINDOW`. A janela respeita a área útil do display e rola se o conteúdo for mais alto que a tela. No desktop a tool window e o tamanho gravado continuam os de antes.
+- A seção de marcações salvas, nesse mesmo alvo, abre ao lado quando a largura da tela comporta a coluna dos controles e a seção. Se não couber, empilha abaixo. No desktop continua só ao lado.
+- **Centralizar ERBL aqui** no Android não depende do botão direito. O painel tem esse botão: armado, o próximo toque na carta põe a régua (EBL) e o compasso (VRM) nesse ponto, passa de **CENT** para **OFF CENT** e abre o diálogo nesse ponto, o mesmo efeito do menu da [1.0.11](#v111-menu). O menu de contexto do desktop permanece. O botão não aparece no desktop.
+- O build é cross-compilado para `arm64-v8a`, API 21, com o NDK e as bibliotecas oficiais do OpenCPN Android (`wxQt` estático e `libgorp.so` da API 1.18, de `bdbcat/OCPNAndroidCommon`), ligando `GLESv2` e `EGL`.
+- O tarball do Plugin Manager é `navtools_pi-<versão>_android-arm64-16-arm64.tar.gz`. O `metadata.xml` sai em UTF-8, com `target=android-arm64`, `target-version=16` e `target-arch=arm64`. Dentro: `lib/opencpn/libnavtools_pi.so` (ELF aarch64, exporta `create_pi` e `destroy_pi`), os três SVG em `share/opencpn/plugins/navtools_pi/data/` e os `.mo` de `pt_BR` e `pt`.
+- A validação de tarball confere também o ELF aarch64. O job **Tarball Android arm64** compila, valida e sobe o artefato. Os jobs **DLL Win32 e testes**, **Testes e plugin .so** e **Tarball Flatpak** continuam. A release `latest` e as tags `v*` publicam o tarball Android junto com Windows e Linux. Em pull request a release não muda.
+- A instalação no Android é **Opções → Plugins → Importar plugin**. No OpenCPN 5.14 Android, se os botões de importação não aparecerem, `CatalogExpert=1` em `opencpn.conf` os mostra.
 
 <a id="este-log"></a>
 

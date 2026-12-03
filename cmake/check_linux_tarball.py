@@ -14,10 +14,11 @@ from pathlib import Path
 
 NAME_RE = re.compile(
     r"^navtools_pi-(?P<version>\d+\.\d+\.\d+)"
-    r"_(?P<target>.+)-(?P<target_version>\d+\.\d+)-(?P<arch>[A-Za-z0-9_]+)\.tar\.gz$"
+    r"_(?P<target>.+)-(?P<target_version>\d+(?:\.\d+)?)-(?P<arch>[A-Za-z0-9_]+)\.tar\.gz$"
 )
 RELEASE_URL = "https://github.com/linuzz/rullercompass_pi/releases/download/latest/"
 EM_X86_64 = 62
+EM_AARCH64 = 183
 ET_DYN = 3
 
 
@@ -46,7 +47,13 @@ def text_of(root: ET.Element, tag: str) -> str:
     return element.text.strip()
 
 
-def check_elf(data: bytes) -> None:
+def expected_machine(target: str, arch: str) -> int:
+    if target == "android-arm64" or arch == "arm64":
+        return EM_AARCH64
+    return EM_X86_64
+
+
+def check_elf(data: bytes, machine_expected: int) -> None:
     if len(data) < 20 or data[:4] != b"\x7fELF":
         fail("libnavtools_pi.so não é ELF")
     if data[4] != 2 or data[5] != 1:
@@ -54,8 +61,8 @@ def check_elf(data: bytes) -> None:
     if data[16] != ET_DYN:
         fail("libnavtools_pi.so não é um objeto compartilhado")
     machine = struct.unpack_from("<H", data, 18)[0]
-    if machine != EM_X86_64:
-        fail(f"libnavtools_pi.so não é x86_64 (e_machine={machine})")
+    if machine != machine_expected:
+        fail(f"libnavtools_pi.so tem e_machine={machine}, esperado {machine_expected}")
 
 
 def defined_symbols(data: bytes) -> set[str]:
@@ -158,7 +165,7 @@ def main(argv: list[str]) -> int:
                 fail(f"{svg_name} não é um SVG")
 
         library_bytes = member(archive, library)
-        check_elf(library_bytes)
+        check_elf(library_bytes, expected_machine(target, arch))
         symbols = defined_symbols(library_bytes)
         missing_symbols = sorted({"create_pi", "destroy_pi"} - symbols)
         if missing_symbols:
@@ -204,7 +211,8 @@ def main(argv: list[str]) -> int:
     if "Régua paralela e compasso náutico sobre a carta" not in text_of(root, "summary"):
         fail("metadata.xml sem o resumo em português")
 
-    print("tarball linux ok:", archive_path.name)
+    kind = "android" if target == "android-arm64" else "linux"
+    print(f"tarball {kind} ok:", archive_path.name)
     for name in sorted(expected):
         print(" ", name)
     return 0
