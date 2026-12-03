@@ -1,8 +1,9 @@
 #pragma once
 
-// Raster do símbolo ERBL (IMO MSC.1/Circ.1609) usado no ícone da barra.
-// O traço é o mesmo de data/toolbar.svg. O fundo fica com cobertura 0,
-// para o cinza-claro ser desenhado por cima do botão sem um retângulo opaco.
+// Raster do símbolo ERBL (IMO MSC.1/Circ.1609) usado no ícone do Plugin
+// Manager (GetPlugInBitmap) e no fallback de InsertPlugInTool. O traço é o
+// mesmo de data/toolbar.svg. O fundo fica com cobertura 0: esse bitmap não
+// passa por BuildPluginIcon. A barra usa os SVG, com chapa opaca.
 
 #include <algorithm>
 #include <cmath>

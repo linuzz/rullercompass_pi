@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8 e da 1.0.9. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9 e da 1.0.10. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -35,7 +35,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - O diálogo **Ferramentas náuticas** não tem mais o texto de rodapé, e o tamanho acompanha o que ficou. Ver [1.0.7, diálogo](#v107-dialogo). Substitui a frase da 1.0.5 que pedia esse texto.
 - Fechar o diálogo ou soltar o botão da barra esconde a linha e o círculo, sincroniza o botão e devolve o clique à carta. Ver [1.0.7, diálogo](#v107-dialogo).
 - Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
-- O botão da barra é o símbolo **ERBL** em cinza-claro, sem fundo, nos estados normal, rollover e toggled. Ver [1.0.7, ícone](#v107-erbl). Na 1.0.8 o estado não selecionado deixa de mostrar o símbolo antigo que a cache do OpenCPN ainda servia. Ver [1.0.8, ícones](#v108-icones).
+- O botão da barra é o símbolo **ERBL**. No estado normal a chapa é a cor da barra e as letras são o cinza dos ícones nativos; rollover e toggled têm destaque legível. Ver [1.0.10, ícone](#v110-erbl). Substitui o fundo transparente e as cores da [1.0.7](#v107-erbl) e da [1.0.8](#v108-icones). O nome do SVG continua levando a versão, e o ícone do Plugin Manager continua o ERBL de fundo transparente.
 - **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. No Windows o traço desses botões fica transparente e centrado dentro do botão. Ver [1.0.8, ícones](#v108-icones).
 - A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
@@ -246,7 +246,7 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 ### 1.0.7 — ícone ERBL na barra
 
-**Estado:** em vigor, na mesma versão `1.0.7`.
+**Estado:** em vigor quanto ao símbolo **ERBL**. O fundo transparente e as cores `#E0E0E0` / `#FFFFFF` / `#F4F4F4` foram **substituídos** pela [1.0.10](#v110-erbl).
 
 **Pedido:** trocar o ícone da barra (fundo branco, azul e laranja) pelo símbolo **ERBL** da IMO MSC.1/Circ.1609: as letras ERBL em sans-serif negrito, centralizadas e legíveis no tamanho do botão. Fundo transparente, cor cinza-claro monocromática, no jeito dos ícones da barra do OpenCPN sobre `#2B2B2B` e `#333333`. Há três arquivos, um para cada estado que o OpenCPN pede: normal `#E0E0E0`, rollover `#FFFFFF` e toggled `#F4F4F4`.
 
@@ -276,7 +276,7 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 ### 1.0.8 — ícone da barra em todos os estados e botões CENT / OFF CENT
 
-**Estado:** em vigor. A versão passa de `1.0.7` para `1.0.8`. Não substitui o símbolo [ERBL](#v107-erbl) nem os modos [CENT / OFF CENT](#v107-cent): faz esses dois pedidos aparecerem como foram descritos.
+**Estado:** em vigor, salvo a chapa e as cores do ícone da barra, **substituídas** pela [1.0.10](#v110-erbl). A versão passa de `1.0.7` para `1.0.8`. Não substitui o símbolo [ERBL](#v107-erbl) nem os modos [CENT / OFF CENT](#v107-cent): faz esses dois pedidos aparecerem como foram descritos. O nome do SVG com a versão, os três estados no tarball, o ícone transparente do Plugin Manager e o desenho de CENT / OFF CENT continuam valendo.
 
 **Pedido:** no Windows (OpenCPN Win32, wxWidgets 3.2.8), a `1.0.7` ainda mostrava o ícone antigo quando o botão da barra não estava selecionado, e os símbolos `CENT` e `OFF CENT` saíam da borda superior do botão com um retângulo branco.
 
@@ -321,6 +321,25 @@ O `metadata.xml` empacotado não entra nesse mecanismo. O resumo em português n
 **Pedido:** a formatação visível dos números fica sempre no padrão inglês, com ponto decimal, qualquer que seja o idioma do OpenCPN ou o locale do sistema. Vale para os graus na carta (`045.0° / 225.0°`), para as milhas náuticas (`2.5 NM`), para o valor formatado dos campos e para o que é gravado no `wxFileConfig`.
 
 A regra da [1.0.5](#v105-decimais) e da [1.0.6](#v106-virgula) permanece: nos campos, digitar e colar `.` ou `,` é o mesmo separador, sem selecionar o texto e sem depender do locale. `233,5` e `233.5` continuam a mesma marcação. `0,23` e `0.23` continuam o mesmo raio. Quando o campo formata o número de novo (Enter, saída do campo, setas ou atualização pelo arraste), a exibição volta ao ponto.
+
+<a id="v110-erbl"></a>
+
+### 1.0.10 — ícone ERBL na barra escura
+
+**Estado:** em vigor. A versão passa de `1.0.9` para `1.0.10`. Substitui, no botão da barra, o fundo transparente e as cores da [1.0.7](#v107-erbl) e da [1.0.8](#v108-icones). O símbolo continua **ERBL**. O ícone do Plugin Manager (`GetPlugInBitmap`) e o fallback de `InsertPlugInTool` continuam o ERBL de fundo transparente, sem o XPM antigo.
+
+**Pedido:** no OpenCPN no Windows, a barra lateral é escura (`#282828`) e os ícones nativos são traço cinza-claro, sem quadrado. O ERBL da `1.0.9` aparecia como um quadrado cinza-claro sólido, com o texto quase branco por cima, praticamente ilegível. As cores e o fundo do ERBL têm de se misturar com essa barra, como os ícones nativos, nos estados normal, rollover e toggled, e continuar legíveis em Dia, Crepúsculo e Noite. O ícone do Plugin Manager não vira esse quadrado.
+
+O que passa a valer:
+
+- A barra pinta `GREY3` do esquema interno do OpenCPN (estilo MUI_flat). No dia isso é `40,40,40` (`#282828`). Não é o modo escuro do Windows.
+- O OpenCPN compõe o SVG do plugin, em `BuildPluginIcon`, por cima do fundo do estilo. No MUI_flat esse fundo é o ladrilho claro de `toolicons_traditional.png` (`background-location` `340,100`: RGB `230,230,230`, alfa `239`). Um SVG com fundo transparente mostra esse ladrilho. Os ícones nativos não passam por `BuildPluginIcon`: `GetToolIcon` devolve o `LoadSVG` direto. O `wmm_pi.svg` oficial evita o ladrilho com uma chapa opaca `#282828` e o traço `#B4B4B4`.
+- Estado normal: chapa opaca na cor da barra e letras `#B4B4B4`, o traço dos ícones MUI (`MUI_menu.svg`, `MUI_settings.svg`).
+- Rollover: a mesma chapa e letras `#FFFFFF`.
+- Toggled: chapa `#898989`, a dos ícones MUI selecionados (`MUI_route_toggled.svg`), e letras `#FFFFFF`, para o texto não sumir na chapa.
+- Crepúsculo e noite: `GREY3` é `#141414` e `#0A0A0A`. `SetBitmapBrightness` escurece o bitmap do plugin (valor HSV × `0,8` e × `0,5`) e não muda a cor da barra. A chapa normal e a de rollover entram pré-compensadas (`#191919` e `#141414`) para, depois desse escurecimento, coincidirem com a barra. A chapa toggled fica `#898989`, como no SVG nativo, e o OpenCPN escurece os dois do mesmo jeito.
+- O nome do arquivo no dia continua `navtools_<versão>_<estado>.svg` (`navtools_1.0.10_normal.svg`, `rollover`, `toggled`). Fora do dia o esquema entra no nome (`navtools_1.0.10_dusk_normal.svg`, `night_`), porque a cache do `LoadSVG` usa só o caminho. `SetColorScheme` regrava os três SVG e chama `SetToolbarToolBitmapsSVG`. A versão `1.0.10` impede a cache de reutilizar os SVG da `1.0.9`.
+- O tarball continua levando os três SVG de `data/` (normal, rollover e toggled), no aspecto do dia.
 
 <a id="este-log"></a>
 

@@ -27,10 +27,42 @@ constexpr char kErblPath[] =
 #include "erbl_path.inc"
     ;
 
-std::string ErblSvg(const char* fill) {
+// A chapa cobre o viewBox inteiro. O OpenCPN compõe o SVG do plugin por cima
+// do fundo do estilo (BuildPluginIcon); um pixel transparente vira esse fundo,
+// que no MUI_flat é o quadrado cinza-claro. A chapa opaca tampa esse quadrado.
+std::string ErblSvg(const char* background, const char* fill) {
     return std::string("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">"
-                       "<path fill=\"") +
-           fill + "\" d=\"" + kErblPath + "\"/></svg>";
+                       "<rect x=\"-1\" y=\"-1\" width=\"34\" height=\"34\" fill=\"") +
+           background + "\"/><path fill=\"" + fill + "\" d=\"" + kErblPath + "\"/></svg>";
+}
+
+struct ToolbarPalette {
+    const char* infix;
+    const char* plate;
+    const char* glyph;
+    const char* rollover;
+    const char* toggled_plate;
+    const char* toggled_glyph;
+};
+
+// O dia não passa por SetBitmapBrightness. Crepúsculo multiplica o valor HSV
+// por 0,8 e a noite por 0,5, inclusive a chapa. A barra em si usa GREY3 de
+// cada esquema (40, 20 e 10), que não é esse escurecimento. A chapa normal
+// entra mais clara para sair, depois do escurecimento, na cor da barra.
+// A chapa toggled é o #898989 dos ícones MUI selecionados; o OpenCPN escurece
+// esses ícones do mesmo jeito, então ela não é pré-compensada.
+ToolbarPalette PaletteFor(PI_ColorScheme scheme) {
+    switch (scheme) {
+        case PI_GLOBAL_COLOR_SCHEME_DUSK:
+            return {"dusk_", "#191919", "#B4B4B4", "#FFFFFF", "#898989", "#FFFFFF"};
+        case PI_GLOBAL_COLOR_SCHEME_NIGHT:
+            return {"night_", "#141414", "#B4B4B4", "#FFFFFF", "#898989", "#FFFFFF"};
+        case PI_GLOBAL_COLOR_SCHEME_RGB:
+        case PI_GLOBAL_COLOR_SCHEME_DAY:
+        case PI_N_COLOR_SCHEMES:
+        default:
+            return {"", "#282828", "#B4B4B4", "#FFFFFF", "#898989", "#FFFFFF"};
+    }
 }
 
 navtools::ChartScheme SchemeFrom(PI_ColorScheme scheme) {
@@ -62,23 +94,50 @@ navtools::LatLon UnprojectPixel(PlugIn_ViewPort* viewport, navtools::Vec2 pixel)
 }
 
 // O OpenCPN grava o PNG do LoadSVG numa cache cujo nome é só o caminho do
-// arquivo. Até a 1.0.6 o estado normal ia para navtools_pi_toolbar.svg com o
-// símbolo antigo; a 1.0.7 trocou o desenho e o estado não selecionado continuou
-// a servir esse PNG. O nome leva a versão para a cache não reaproveitar o ícone velho.
+// arquivo (SVGBitmapCache, com wxBitmapBundle). Até a 1.0.6 o estado normal ia
+// para navtools_pi_toolbar.svg com o símbolo antigo; a 1.0.7 trocou o desenho
+// e o estado não selecionado continuou a servir esse PNG. O nome leva a versão
+// para a cache não reaproveitar o ícone velho. Fora do dia, o esquema entra no
+// nome: reescrever o mesmo caminho não invalida essa cache.
 wxString ToolbarSvgFile(const char* state) {
     return wxString::FromUTF8("navtools_") + wxString::FromUTF8(NAVTOOLS_VERSION) + "_" +
            wxString::FromUTF8(state) + ".svg";
 }
 
-wxString WriteToolbarSvg(const wxString& file_name, const char* fill) {
+wxString WriteToolbarSvg(const wxString& file_name, const char* background, const char* fill) {
     wxFileName file(wxFileName::GetTempDir(), file_name);
     wxFile output(file.GetFullPath(), wxFile::write);
     if (output.IsOpened()) {
-        const std::string svg = ErblSvg(fill);
+        const std::string svg = ErblSvg(background, fill);
         output.Write(wxString::FromUTF8(svg.c_str(), svg.size()));
         output.Close();
     }
     return file.GetFullPath();
+}
+
+struct ToolbarSvgSet {
+    wxString normal;
+    wxString rollover;
+    wxString toggled;
+};
+
+ToolbarSvgSet WriteToolbarIcons(PI_ColorScheme scheme) {
+    const ToolbarPalette palette = PaletteFor(scheme);
+    const std::string normal_state = std::string(palette.infix) + "normal";
+    const std::string rollover_state = std::string(palette.infix) + "rollover";
+    const std::string toggled_state = std::string(palette.infix) + "toggled";
+    ToolbarSvgSet files;
+    files.normal = WriteToolbarSvg(ToolbarSvgFile(normal_state.c_str()), palette.plate, palette.glyph);
+    files.rollover =
+        WriteToolbarSvg(ToolbarSvgFile(rollover_state.c_str()), palette.plate, palette.rollover);
+    files.toggled = WriteToolbarSvg(ToolbarSvgFile(toggled_state.c_str()), palette.toggled_plate,
+                                    palette.toggled_glyph);
+    return files;
+}
+
+bool ToolbarIconsReady(const ToolbarSvgSet& files) {
+    return !files.normal.empty() && wxFileName::FileExists(files.normal) &&
+           wxFileName::FileExists(files.rollover) && wxFileName::FileExists(files.toggled);
 }
 
 wxBitmap MakeErblBitmap() {
@@ -184,7 +243,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 9; }
+int navtools_pi::GetPlugInVersionPatch() { return 10; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -232,6 +291,12 @@ void navtools_pi::OnToolbarToolCallback(int) {
 
 void navtools_pi::SetColorScheme(PI_ColorScheme scheme) {
     m_scheme = scheme;
+    if (m_tool_id > 0) {
+        const ToolbarSvgSet icons = WriteToolbarIcons(scheme);
+        if (ToolbarIconsReady(icons)) {
+            SetToolbarToolBitmapsSVG(m_tool_id, icons.normal, icons.rollover, icons.toggled);
+        }
+    }
     if (m_panel) {
         DimeWindow(m_panel);
         m_panel->RestyleShipCentreButtons();
@@ -975,15 +1040,13 @@ void navtools_pi::EnsureLocaleCatalog() {
 }
 
 int navtools_pi::InstallToolbarTool() {
-    const wxString normal = WriteToolbarSvg(ToolbarSvgFile("normal"), "#E0E0E0");
-    const wxString rollover = WriteToolbarSvg(ToolbarSvgFile("rollover"), "#FFFFFF");
-    const wxString toggled = WriteToolbarSvg(ToolbarSvgFile("toggled"), "#F4F4F4");
+    const ToolbarSvgSet icons = WriteToolbarIcons(m_scheme);
     const wxString tip = _("Nautical tools");
     const wxString help = _("Opens the parallel ruler and the nautical dividers");
     int tool_id = -1;
-    if (!normal.empty() && wxFileName::FileExists(normal) && wxFileName::FileExists(rollover) &&
-        wxFileName::FileExists(toggled)) {
-        tool_id = InsertPlugInToolSVG(tip, normal, rollover, toggled, wxITEM_CHECK, tip, help, nullptr, -1, 0, this);
+    if (ToolbarIconsReady(icons)) {
+        tool_id = InsertPlugInToolSVG(tip, icons.normal, icons.rollover, icons.toggled, wxITEM_CHECK, tip, help,
+                                      nullptr, -1, 0, this);
     }
     if (tool_id <= 0) {
         wxBitmap* bitmap = GetPlugInBitmap();
