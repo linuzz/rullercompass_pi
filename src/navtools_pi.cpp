@@ -7,7 +7,9 @@
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
+#include <wx/menu.h>
 #include <wx/timer.h>
+#include <wx/window.h>
 
 #include <chrono>
 #include <cmath>
@@ -94,12 +96,21 @@ navtools_pi::~navtools_pi() {
 int navtools_pi::Init() {
     LoadConfig();
     m_tool_id = InstallToolbarTool();
+    auto* item = new wxMenuItem(nullptr, wxID_ANY, wxString::FromUTF8(navtools::kCenterChartDividersLabel));
+    m_center_dividers_id = AddCanvasContextMenuItem(item, this);
+    if (m_center_dividers_id < 0) {
+        delete item;
+    }
     return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_CONFIG |
-           INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT;
+           INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS;
 }
 
 bool navtools_pi::DeInit() {
     m_shutting_down = true;
+    if (m_center_dividers_id >= 0) {
+        RemoveCanvasContextMenuItem(m_center_dividers_id);
+        m_center_dividers_id = -1;
+    }
     StopChartLockTimer();
     CancelDrag(false);
     SaveConfig();
@@ -125,7 +136,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 3; }
+int navtools_pi::GetPlugInVersionPatch() { return 4; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -149,7 +160,9 @@ wxString navtools_pi::GetLongDescription() {
         "Há uma régua e um compasso por vez. Os dois são arrastáveis e guardam a "
         "âncora em latitude e longitude, então acompanham o pan e o zoom. "
         "É possível mantê-los juntos, com a régua passando pelo centro do compasso, "
-        "grudar a linha na tangente e no centro, ou travar o clique na carta.\n\n"
+        "grudar a linha na tangente e no centro, ou travar o clique na carta. "
+        "O menu de contexto da carta tem Center chart dividers here, que põe o "
+        "compasso no ponto do clique direito.\n\n"
         "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
         "No Windows, a DLL é Win32 para o OpenCPN oficial 5.12.");
 }
@@ -167,6 +180,21 @@ void navtools_pi::SetColorScheme(PI_ColorScheme scheme) {
 }
 
 void navtools_pi::SetCurrentViewPort(PlugIn_ViewPort& viewport) { Remember(&viewport); }
+
+void navtools_pi::SetCursorLatLon(double lat, double lon) { navtools::RememberCursorLatLon(m_chart_click, {lat, lon}); }
+
+void navtools_pi::PrepareContextMenu(int) { navtools::FreezeChartClick(m_chart_click); }
+
+void navtools_pi::OnContextMenuItemCallback(int id) {
+    if (m_shutting_down || m_center_dividers_id < 0 || id != m_center_dividers_id) {
+        return;
+    }
+    navtools::LatLon where;
+    if (!navtools::ChartClickAnchor(m_chart_click, where)) {
+        return;
+    }
+    CenterDividersAt(where);
+}
 
 bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
     Remember(viewport);
@@ -203,6 +231,12 @@ bool navtools_pi::RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPo
 }
 
 bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
+    // O RightDown abre o menu da carta. A coordenada fica registrada mesmo com
+    // Travar na carta ou Ctrl, e o evento não é consumido: o retorno continua
+    // false para o OpenCPN mostrar o popup.
+    if (event.RightDown()) {
+        CaptureChartRightClick(event);
+    }
     PollChartLock();
     const navtools::PointerDecision gate = navtools::DecideChartPointer(
         m_drag != navtools::DragTarget::None, m_chart_lock, event.ControlDown(), LockNowSeconds());
@@ -590,6 +624,44 @@ void navtools_pi::ApplySession(const navtools::ToolSession& tools) {
     m_panel_x = tools.panel_x;
     m_panel_y = tools.panel_y;
     m_panel_open = tools.panel_open;
+}
+
+void navtools_pi::CaptureChartRightClick(const wxMouseEvent& event) {
+    navtools::BeginChartRightClick(m_chart_click);
+    const PlugIn_ViewPort* viewport = ViewportForEvent(event);
+    if (!viewport) {
+        return;
+    }
+    double lat = 0;
+    double lon = 0;
+    GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport), wxPoint(event.GetX(), event.GetY()), &lat, &lon);
+    navtools::RememberChartRightClick(m_chart_click, {lat, lon});
+}
+
+void navtools_pi::CenterDividersAt(navtools::LatLon where) {
+    auto tools = Snapshot();
+    if (!navtools::CenterChartDividersHere(tools, where)) {
+        return;
+    }
+    ApplySession(tools);
+    if (m_panel) {
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+    }
+    SaveConfig();
+    RefreshCanvases();
+}
+
+const PlugIn_ViewPort* navtools_pi::ViewportForEvent(const wxMouseEvent& event) const {
+    if (wxWindow* source = wxDynamicCast(event.GetEventObject(), wxWindow)) {
+        const auto found = m_viewports.find(source);
+        if (found != m_viewports.end()) {
+            return &found->second;
+        }
+    }
+    if (const PlugIn_ViewPort* focused = ViewportForInput()) {
+        return focused;
+    }
+    return m_vp_valid ? &m_viewport : nullptr;
 }
 
 const PlugIn_ViewPort* navtools_pi::ViewportForInput() const {
