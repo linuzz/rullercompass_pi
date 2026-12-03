@@ -96,6 +96,19 @@ std::vector<std::vector<Vec2>> SplitOnScreenJump(const std::vector<Vec2>& points
 // Ponto do rótulo, deslocado para o lado da linha e mantido dentro do retângulo.
 Vec2 RulerLabelPoint(Vec2 a, Vec2 b, double offset_px, RectD rect);
 
+// Caixinha do rótulo em pixels de tela, com origem no canto superior esquerdo.
+// A estimativa é folgada para um texto de 9–10 px mais o padding do desenho,
+// para afastar os rótulos sem medir a fonte no wxWidgets.
+struct LabelExtent {
+    double width = 0;
+    double height = 0;
+};
+
+LabelExtent EstimateLabelExtent(const std::string& text);
+
+// `gap_px` é a folga mínima entre as caixinhas.
+bool LabelBoxesOverlap(Vec2 origin_a, LabelExtent extent_a, Vec2 origin_b, LabelExtent extent_b, double gap_px = 0);
+
 double PixelSpanToNm(double pixels, double view_scale_ppm);
 double ViewportDiagonalNm(const ViewFrame& view);
 
@@ -154,6 +167,60 @@ LatLon DragGeographicAnchor(LatLon anchor,
                             Vec2 mouse_px,
                             const Projector& project,
                             const Unprojector& unproject);
+
+// Folga em pixels para grudar a régua no centro ou na tangente do compasso.
+inline constexpr double kSnapThresholdPx = 16.0;
+
+enum class SnapTarget { None, Center, MinSide, MaxSide };
+
+struct OffsetSnap {
+    bool snapped = false;
+    SnapTarget target = SnapTarget::None;
+    double offset = 0;
+};
+
+// Extensão do anel projetado ao longo de uma normal unitária, medida a partir
+// de `origin` (a cruz do centro). Pontos muito longe, como um salto de
+// antimeridiana, não entram na conta.
+struct NormalSpan {
+    double min_offset = 0;
+    double max_offset = 0;
+    bool valid = false;
+};
+
+Vec2 UnitLeftNormal(Vec2 direction);
+NormalSpan CircleSupportAlongNormal(Vec2 origin, const std::vector<Vec2>& ring_px, Vec2 unit_normal);
+
+// Entre 0, `min_side` e `max_side`, escolhe o mais perto de `proposed_offset`
+// se a distância em pixels for menor ou igual ao limiar. Empate fica com o centro.
+OffsetSnap ChooseSnapOffset(double proposed_offset, double min_side, double max_side, double threshold_px);
+
+// Direção de tela da loxodromia, a mesma amostra usada para desenhar a régua.
+Vec2 BearingScreenDirection(LatLon origin, double bearing_deg, double rotation_rad, const Projector& project);
+
+// Gruda a âncora da régua na reta que passa pela cruz ou na tangente visual do
+// círculo geodésico projetado. Fora do limiar, devolve `proposed_anchor`.
+LatLon SnapRulerToCompass(LatLon proposed_anchor,
+                          double bearing_deg,
+                          LatLon compass_center,
+                          double radius_nm,
+                          const Projector& project,
+                          const Unprojector& unproject,
+                          double rotation_rad,
+                          double threshold_px = kSnapThresholdPx,
+                          int circle_segments = 180);
+
+// Gruda o centro do compasso na régua ou numa posição em que o círculo
+// projetado tangencia a linha. Fora do limiar, devolve `proposed_center`.
+LatLon SnapCompassToRuler(LatLon proposed_center,
+                          double radius_nm,
+                          LatLon ruler_anchor,
+                          double bearing_deg,
+                          const Projector& project,
+                          const Unprojector& unproject,
+                          double rotation_rad,
+                          double threshold_px = kSnapThresholdPx,
+                          int circle_segments = 180);
 
 // Mercator esférica de teste, alinhada a ScreenDirectionFromTrueBearing.
 // Não substitui GetCanvasPixLL em tempo de execução.

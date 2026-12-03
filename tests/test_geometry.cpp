@@ -1,5 +1,6 @@
 #include "label_texture.h"
 #include "nav_geometry.h"
+#include "nav_session.h"
 
 #include <cmath>
 #include <iostream>
@@ -385,6 +386,695 @@ void TestScreenDirectionAndOverlay() {
     }
 }
 
+bool NearLatLon(LatLon a, LatLon b, double eps = 1e-9) {
+    return std::fabs(a.lat - b.lat) <= eps && std::fabs(NormalizeLongitude(a.lon - b.lon)) <= eps;
+}
+
+bool LabelInside(Vec2 origin, LabelExtent extent, double width, double height) {
+    return origin.x >= 4.0 && origin.y >= 4.0 && origin.x + extent.width <= width - 4.0 &&
+           origin.y + extent.height <= height - 4.0;
+}
+
+ToolState SessionOverlayState(const ToolSession& tools) {
+    ToolState state;
+    state.ruler_enabled = tools.ruler_enabled && tools.ruler_placed;
+    state.ruler_anchor = tools.ruler_anchor;
+    state.ruler_bearing_deg = tools.ruler_bearing_deg;
+    state.compass_enabled = tools.compass_enabled && tools.compass_placed;
+    state.compass_center = tools.compass_center;
+    state.compass_radius_nm = tools.compass_radius_nm;
+    return state;
+}
+
+void TestKeepTogether() {
+    ToolSession apart;
+    apart.ruler_placed = true;
+    apart.ruler_anchor = {12.0, -40.0};
+    apart.ruler_bearing_deg = 233.0;
+    apart.compass_placed = true;
+    apart.compass_center = {-3.0, 10.0};
+    apart.compass_radius_nm = 0.23;
+    SetKeepTogether(apart, true);
+    EXPECT(apart.keep_together);
+    EXPECT(apart.ruler_placed);
+    EXPECT(apart.compass_placed);
+    EXPECT(NearLatLon(apart.ruler_anchor, apart.compass_center));
+    EXPECT_NEAR(apart.ruler_anchor.lat, -3.0, 1e-12);
+    EXPECT_NEAR(apart.ruler_anchor.lon, 10.0, 1e-12);
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(apart.compass_radius_nm, 0.23, 1e-12);
+
+    ToolSession only_ruler;
+    only_ruler.ruler_placed = true;
+    only_ruler.ruler_anchor = {9.0, 9.0};
+    only_ruler.ruler_bearing_deg = 10.0;
+    only_ruler.compass_radius_nm = 2.0;
+    SetKeepTogether(only_ruler, true);
+    EXPECT(only_ruler.compass_placed);
+    EXPECT(NearLatLon(only_ruler.compass_center, only_ruler.ruler_anchor));
+    EXPECT_NEAR(only_ruler.ruler_bearing_deg, 10.0, 1e-12);
+    EXPECT_NEAR(only_ruler.compass_radius_nm, 2.0, 1e-12);
+
+    ToolSession only_compass;
+    only_compass.compass_placed = true;
+    only_compass.compass_center = {4.0, -7.0};
+    only_compass.ruler_bearing_deg = 45.0;
+    SetKeepTogether(only_compass, true);
+    EXPECT(only_compass.ruler_placed);
+    EXPECT(NearLatLon(only_compass.ruler_anchor, only_compass.compass_center));
+    EXPECT_NEAR(only_compass.ruler_bearing_deg, 45.0, 1e-12);
+
+    ToolSession neither;
+    neither.ruler_bearing_deg = 90.0;
+    neither.compass_radius_nm = 1.5;
+    SetKeepTogether(neither, true);
+    EXPECT(neither.keep_together);
+    EXPECT(!neither.ruler_placed);
+    EXPECT(!neither.compass_placed);
+    EXPECT_NEAR(neither.ruler_bearing_deg, 90.0, 1e-12);
+    EXPECT_NEAR(neither.compass_radius_nm, 1.5, 1e-12);
+
+    const LatLon dragged_ruler{1.25, 2.5};
+    DragCoupledAnchor(apart, DragTarget::Ruler, dragged_ruler);
+    EXPECT(NearLatLon(apart.ruler_anchor, dragged_ruler));
+    EXPECT(NearLatLon(apart.compass_center, dragged_ruler));
+    EXPECT_NEAR(apart.compass_radius_nm, 0.23, 1e-12);
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+
+    const LatLon dragged_center{-8.0, 33.0};
+    DragCoupledAnchor(apart, DragTarget::CompassCenter, dragged_center);
+    EXPECT(NearLatLon(apart.compass_center, dragged_center));
+    EXPECT(NearLatLon(apart.ruler_anchor, dragged_center));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(apart.compass_radius_nm, 0.23, 1e-12);
+
+    const LatLon held = apart.compass_center;
+    const double resized = RadiusAfterRingDrag(apart.compass_radius_nm, 0.23, 1.25);
+    EXPECT_NEAR(resized, 1.25, 1e-12);
+    SetCompassRadius(apart, resized);
+    EXPECT_NEAR(apart.compass_radius_nm, 1.25, 1e-12);
+    EXPECT(NearLatLon(apart.compass_center, held));
+    EXPECT(NearLatLon(apart.ruler_anchor, held));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+    DragCoupledAnchor(apart, DragTarget::CompassRing, {50.0, 50.0});
+    EXPECT(NearLatLon(apart.compass_center, held));
+    EXPECT(NearLatLon(apart.ruler_anchor, held));
+    EXPECT_NEAR(apart.compass_radius_nm, 1.25, 1e-12);
+
+    EXPECT_NEAR(RadiusAfterRingDrag(2.0, 2.4, 3.4), 3.0, 1e-12);
+    EXPECT_NEAR(RadiusAfterRingDrag(1.0, 5.0, 0.0), 0.01, 1e-12);
+    EXPECT_NEAR(RadiusAfterRingDrag(9990.0, 0.0, 100.0), 9999.0, 1e-9);
+    EXPECT_NEAR(RadiusAfterRingDrag(2.0, 2.0, std::nan("")), 2.0, 1e-12);
+
+    CenterCoupledTool(apart, DragTarget::Ruler, {41.0, -71.0});
+    EXPECT(apart.ruler_enabled);
+    EXPECT(apart.compass_enabled);
+    EXPECT(apart.ruler_placed);
+    EXPECT(apart.compass_placed);
+    EXPECT(NearLatLon(apart.ruler_anchor, {41.0, -71.0}));
+    EXPECT(NearLatLon(apart.compass_center, {41.0, -71.0}));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(apart.compass_radius_nm, 1.25, 1e-12);
+
+    CenterCoupledTool(apart, DragTarget::CompassCenter, {-15.0, 8.0});
+    EXPECT(NearLatLon(apart.ruler_anchor, {-15.0, 8.0}));
+    EXPECT(NearLatLon(apart.compass_center, {-15.0, 8.0}));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+
+    ToolSession fresh;
+    fresh.keep_together = true;
+    fresh.ruler_bearing_deg = 180.0;
+    fresh.compass_radius_nm = 0.5;
+    CenterCoupledTool(fresh, DragTarget::CompassCenter, {1.0, 2.0});
+    EXPECT(fresh.ruler_enabled);
+    EXPECT(fresh.compass_enabled);
+    EXPECT(fresh.ruler_placed);
+    EXPECT(fresh.compass_placed);
+    EXPECT(NearLatLon(fresh.ruler_anchor, {1.0, 2.0}));
+    EXPECT(NearLatLon(fresh.compass_center, {1.0, 2.0}));
+
+    SetKeepTogether(apart, false);
+    EXPECT(!apart.keep_together);
+    EXPECT(NearLatLon(apart.ruler_anchor, apart.compass_center));
+    DragCoupledAnchor(apart, DragTarget::Ruler, {0.0, 0.0});
+    EXPECT(NearLatLon(apart.ruler_anchor, {0.0, 0.0}));
+    EXPECT(NearLatLon(apart.compass_center, {-15.0, 8.0}));
+    EXPECT_NEAR(apart.compass_radius_nm, 1.25, 1e-12);
+    DragCoupledAnchor(apart, DragTarget::CompassCenter, {5.0, 5.0});
+    EXPECT(NearLatLon(apart.compass_center, {5.0, 5.0}));
+    EXPECT(NearLatLon(apart.ruler_anchor, {0.0, 0.0}));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 233.0, 1e-12);
+
+    ToolSession split;
+    split.compass_placed = true;
+    split.compass_center = {8.0, 8.0};
+    CenterCoupledTool(split, DragTarget::Ruler, {3.0, 3.0});
+    EXPECT(split.ruler_enabled);
+    EXPECT(!split.compass_enabled);
+    EXPECT(NearLatLon(split.ruler_anchor, {3.0, 3.0}));
+    EXPECT(NearLatLon(split.compass_center, {8.0, 8.0}));
+    CenterCoupledTool(split, DragTarget::CompassCenter, {4.0, 4.0});
+    EXPECT(split.compass_enabled);
+    EXPECT(NearLatLon(split.ruler_anchor, {3.0, 3.0}));
+    EXPECT(NearLatLon(split.compass_center, {4.0, 4.0}));
+
+    ToolSession follow;
+    follow.keep_together = true;
+    follow.compass_placed = true;
+    follow.compass_center = {4.0, 5.0};
+    follow.ruler_enabled = true;
+    PlaceIfNeeded(follow, {9.0, 9.0});
+    EXPECT(NearLatLon(follow.ruler_anchor, {4.0, 5.0}));
+    EXPECT(NearLatLon(follow.compass_center, {4.0, 5.0}));
+
+    ToolSession born;
+    born.keep_together = true;
+    born.ruler_enabled = true;
+    PlaceIfNeeded(born, {11.0, 12.0});
+    EXPECT(born.ruler_placed);
+    EXPECT(born.compass_placed);
+    EXPECT(NearLatLon(born.ruler_anchor, {11.0, 12.0}));
+    EXPECT(NearLatLon(born.compass_center, {11.0, 12.0}));
+
+    ToolSession solo;
+    solo.ruler_enabled = true;
+    PlaceIfNeeded(solo, {11.0, 12.0});
+    EXPECT(solo.ruler_placed);
+    EXPECT(!solo.compass_placed);
+    EXPECT(NearLatLon(solo.ruler_anchor, {11.0, 12.0}));
+
+    MercatorView view;
+    view.center = {0.0, 0.0};
+    view.width = 800;
+    view.height = 600;
+    view.view_scale_ppm = 1.0 / kMetersPerNauticalMile;
+    view.rotation_rad = 0.0;
+    auto project = [&](LatLon ll) { return view.Project(ll); };
+    auto unproject = [&](Vec2 px) { return view.Unproject(px); };
+
+    ToolSession linked;
+    linked.ruler_enabled = true;
+    linked.compass_enabled = true;
+    linked.ruler_placed = true;
+    linked.compass_placed = true;
+    linked.ruler_anchor = view.Unproject({420.0, 280.0});
+    linked.compass_center = view.Unproject({360.0, 340.0});
+    linked.ruler_bearing_deg = 233.0;
+    linked.compass_radius_nm = 0.23;
+    SetKeepTogether(linked, true);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+
+    const Vec2 anchor_px = project(linked.ruler_anchor);
+    const LatLon moved = DragGeographicAnchor(linked.ruler_anchor, anchor_px, anchor_px + Vec2{40.0, -25.0}, project, unproject);
+    DragCoupledAnchor(linked, DragTarget::Ruler, moved);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+    EXPECT(NearLatLon(linked.ruler_anchor, moved));
+    EXPECT_NEAR(linked.compass_radius_nm, 0.23, 1e-12);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 233.0, 1e-12);
+
+    OverlayModel after_ruler = BuildOverlay(SessionOverlayState(linked), view.Frame(), project);
+    EXPECT(after_ruler.ruler_visible);
+    EXPECT(after_ruler.compass_visible);
+    EXPECT(DistancePointToSegment(after_ruler.compass_center, after_ruler.ruler_a, after_ruler.ruler_b) < 1.0);
+    EXPECT(after_ruler.ruler_label == "233.0\u00B0 / 053.0\u00B0");
+    EXPECT(after_ruler.compass_label == "0.23 NM");
+    EXPECT(!LabelBoxesOverlap(after_ruler.ruler_label_px, EstimateLabelExtent(after_ruler.ruler_label),
+                              after_ruler.compass_label_px, EstimateLabelExtent(after_ruler.compass_label), 6.0));
+
+    const Vec2 center_px = project(linked.compass_center);
+    const LatLon moved_center =
+        DragGeographicAnchor(linked.compass_center, center_px, center_px + Vec2{-30.0, 18.0}, project, unproject);
+    DragCoupledAnchor(linked, DragTarget::CompassCenter, moved_center);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+    EXPECT_NEAR(linked.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(linked.compass_radius_nm, 0.23, 1e-12);
+    OverlayModel after_center = BuildOverlay(SessionOverlayState(linked), view.Frame(), project);
+    EXPECT(DistancePointToSegment(after_center.compass_center, after_center.ruler_a, after_center.ruler_b) < 1.0);
+
+    const LatLon radius_anchor = linked.compass_center;
+    SetCompassRadius(linked, RadiusAfterRingDrag(linked.compass_radius_nm, 0.23, 0.8));
+    EXPECT_NEAR(linked.compass_radius_nm, 0.8, 1e-12);
+    EXPECT(NearLatLon(linked.compass_center, radius_anchor));
+    EXPECT(NearLatLon(linked.ruler_anchor, radius_anchor));
+    OverlayModel after_radius = BuildOverlay(SessionOverlayState(linked), view.Frame(), project);
+    EXPECT(after_radius.compass_label == "0.8 NM");
+    EXPECT(DistancePointToSegment(after_radius.compass_center, after_radius.ruler_a, after_radius.ruler_b) < 1.0);
+
+    CenterCoupledTool(linked, DragTarget::Ruler, view.center);
+    EXPECT(NearLatLon(linked.ruler_anchor, view.center));
+    EXPECT(NearLatLon(linked.compass_center, view.center));
+    OverlayModel centered = BuildOverlay(SessionOverlayState(linked), view.Frame(), project);
+    EXPECT(centered.ruler_label == "233.0\u00B0 / 053.0\u00B0");
+    EXPECT(centered.compass_label == "0.8 NM");
+    EXPECT(DistancePointToSegment(centered.compass_center, centered.ruler_a, centered.ruler_b) < 1.0);
+    const LabelExtent bearing_box = EstimateLabelExtent(centered.ruler_label);
+    const LabelExtent radius_box = EstimateLabelExtent(centered.compass_label);
+    EXPECT(!LabelBoxesOverlap(centered.ruler_label_px, bearing_box, centered.compass_label_px, radius_box, 6.0));
+    EXPECT(LabelInside(centered.ruler_label_px, bearing_box, view.width, view.height));
+    EXPECT(LabelInside(centered.compass_label_px, radius_box, view.width, view.height));
+    EXPECT_NEAR(centered.compass_label_px.x, centered.compass_center.x + 12.0, 1e-6);
+    EXPECT_NEAR(centered.compass_label_px.y, centered.compass_center.y + 10.0, 1e-6);
+
+    SetKeepTogether(linked, false);
+    const LatLon compass_left = linked.compass_center;
+    const Vec2 left_px = project(linked.ruler_anchor);
+    const LatLon ruler_only = DragGeographicAnchor(linked.ruler_anchor, left_px, left_px + Vec2{40.0, 0.0}, project, unproject);
+    DragCoupledAnchor(linked, DragTarget::Ruler, ruler_only);
+    EXPECT(NearLatLon(linked.compass_center, compass_left));
+    EXPECT(!NearLatLon(linked.ruler_anchor, linked.compass_center));
+    OverlayModel independent = BuildOverlay(SessionOverlayState(linked), view.Frame(), project);
+    EXPECT(DistancePointToSegment(independent.compass_center, independent.ruler_a, independent.ruler_b) > 8.0);
+}
+
+void TestCoupledLabels() {
+    MercatorView view;
+    view.center = {0.0, 0.0};
+    view.width = 800;
+    view.height = 600;
+    view.view_scale_ppm = 1.0 / kMetersPerNauticalMile;
+    view.rotation_rad = 0.0;
+    const double bearings[] = {0.0, 45.0, 90.0, 180.0, 233.0, 270.0, 315.0};
+    for (double bearing : bearings) {
+        ToolState tools;
+        tools.ruler_enabled = true;
+        tools.ruler_anchor = view.center;
+        tools.ruler_bearing_deg = bearing;
+        tools.compass_enabled = true;
+        tools.compass_center = view.center;
+        tools.compass_radius_nm = 0.23;
+        OverlayModel model = BuildOverlay(tools, view.Frame(), [&](LatLon ll) { return view.Project(ll); });
+        EXPECT(model.ruler_visible);
+        EXPECT(model.compass_visible);
+        EXPECT(model.ruler_label == FormatBearingPair(bearing));
+        EXPECT(model.compass_label == "0.23 NM");
+        EXPECT(DistancePointToSegment(model.compass_center, model.ruler_a, model.ruler_b) < 1.0);
+        const LabelExtent bearing_box = EstimateLabelExtent(model.ruler_label);
+        const LabelExtent radius_box = EstimateLabelExtent(model.compass_label);
+        EXPECT(!LabelBoxesOverlap(model.ruler_label_px, bearing_box, model.compass_label_px, radius_box, 6.0));
+        EXPECT(LabelInside(model.ruler_label_px, bearing_box, view.width, view.height));
+        EXPECT(LabelInside(model.compass_label_px, radius_box, view.width, view.height));
+        if (bearing == 233.0) {
+            EXPECT(model.ruler_label == "233.0\u00B0 / 053.0\u00B0");
+            EXPECT_NEAR(model.compass_label_px.x, model.compass_center.x + 12.0, 1e-6);
+            EXPECT_NEAR(model.compass_label_px.y, model.compass_center.y + 10.0, 1e-6);
+        }
+    }
+
+    view.view_scale_ppm = 40.0 / kMetersPerNauticalMile;
+    ToolState separated;
+    separated.ruler_enabled = true;
+    separated.ruler_anchor = view.center;
+    separated.ruler_bearing_deg = 90.0;
+    separated.compass_enabled = true;
+    separated.compass_center = RhumbDestination(view.center, 180.0, 1.5);
+    separated.compass_radius_nm = 0.2;
+    OverlayModel clear = BuildOverlay(separated, view.Frame(), [&](LatLon ll) { return view.Project(ll); });
+    EXPECT(clear.ruler_visible);
+    EXPECT(clear.compass_visible);
+    const Vec2 expected = RulerLabelPoint(clear.ruler_a, clear.ruler_b, 14.0, view.Frame().bounds);
+    EXPECT_NEAR(clear.ruler_label_px.x, expected.x, 1e-6);
+    EXPECT_NEAR(clear.ruler_label_px.y, expected.y, 1e-6);
+    EXPECT_NEAR(clear.compass_label_px.x, clear.compass_center.x + 12.0, 1e-6);
+    EXPECT_NEAR(clear.compass_label_px.y, clear.compass_center.y + 10.0, 1e-6);
+}
+
+void TestCoupledPersistence() {
+    ToolSession stored;
+    stored.ruler_enabled = true;
+    stored.ruler_bearing_deg = 233.0;
+    stored.ruler_anchor = {-15.0, 8.0};
+    stored.ruler_placed = true;
+    stored.compass_enabled = true;
+    stored.compass_radius_nm = 0.23;
+    stored.compass_center = {-15.0, 8.0};
+    stored.compass_placed = true;
+    stored.panel_x = 40;
+    stored.panel_y = 50;
+    stored.panel_open = true;
+    stored.keep_together = true;
+
+    const ConfigValues exported = ExportPluginSettings(stored);
+    for (const char* key : kPluginConfigKeys) {
+        EXPECT(exported.count(key) == 1);
+    }
+    EXPECT(exported.at("KeepTogether") == "1");
+    EXPECT(exported.at("RulerEnabled") == "1");
+    EXPECT(exported.at("RulerPlaced") == "1");
+    EXPECT(exported.at("CompassPlaced") == "1");
+    EXPECT(exported.at("PanelOpen") == "1");
+    EXPECT(exported.at("PanelX") == "40");
+    EXPECT(exported.at("PanelY") == "50");
+
+    const ToolSession loaded = ImportPluginSettings(exported);
+    EXPECT(loaded.keep_together);
+    EXPECT(loaded.ruler_enabled);
+    EXPECT(loaded.compass_enabled);
+    EXPECT(loaded.ruler_placed);
+    EXPECT(loaded.compass_placed);
+    EXPECT(loaded.panel_open);
+    EXPECT(loaded.panel_x == 40);
+    EXPECT(loaded.panel_y == 50);
+    EXPECT_NEAR(loaded.ruler_bearing_deg, 233.0, 1e-9);
+    EXPECT_NEAR(loaded.compass_radius_nm, 0.23, 1e-9);
+    EXPECT_NEAR(loaded.ruler_anchor.lat, -15.0, 1e-9);
+    EXPECT_NEAR(loaded.ruler_anchor.lon, 8.0, 1e-9);
+    EXPECT_NEAR(loaded.compass_center.lat, -15.0, 1e-9);
+    EXPECT_NEAR(loaded.compass_center.lon, 8.0, 1e-9);
+
+    ConfigValues missing = exported;
+    missing.erase("KeepTogether");
+    const ToolSession legacy = ImportPluginSettings(missing);
+    EXPECT(!legacy.keep_together);
+    EXPECT_NEAR(legacy.ruler_bearing_deg, 233.0, 1e-9);
+    EXPECT_NEAR(legacy.compass_radius_nm, 0.23, 1e-9);
+
+    ToolSession independent = ImportPluginSettings(missing);
+    EXPECT(!independent.keep_together);
+    DragCoupledAnchor(independent, DragTarget::Ruler, {9.0, 9.0});
+    EXPECT(NearLatLon(independent.ruler_anchor, {9.0, 9.0}));
+    EXPECT(NearLatLon(independent.compass_center, {-15.0, 8.0}));
+
+    ConfigValues off = exported;
+    off["KeepTogether"] = "0";
+    EXPECT(!ImportPluginSettings(off).keep_together);
+    off["KeepTogether"] = "talvez";
+    EXPECT(!ImportPluginSettings(off).keep_together);
+
+    ConfigValues comma;
+    comma["RulerBearing"] = "233,0";
+    comma["CompassRadiusNm"] = "0,23";
+    comma["RulerLat"] = "-15,5";
+    comma["RulerLon"] = "8,25";
+    comma["RulerPlaced"] = "1";
+    comma["CompassLat"] = "-15,5";
+    comma["CompassLon"] = "8,25";
+    comma["CompassPlaced"] = "1";
+    comma["KeepTogether"] = "1";
+    const ToolSession decimal = ImportPluginSettings(comma);
+    EXPECT(decimal.keep_together);
+    EXPECT(decimal.ruler_placed);
+    EXPECT(decimal.compass_placed);
+    EXPECT_NEAR(decimal.ruler_bearing_deg, 233.0, 1e-9);
+    EXPECT_NEAR(decimal.compass_radius_nm, 0.23, 1e-9);
+    EXPECT_NEAR(decimal.ruler_anchor.lat, -15.5, 1e-9);
+    EXPECT_NEAR(decimal.compass_center.lon, 8.25, 1e-9);
+
+    const ToolSession empty = ImportPluginSettings({});
+    EXPECT(!empty.keep_together);
+    EXPECT(!empty.ruler_enabled);
+    EXPECT(!empty.ruler_placed);
+    EXPECT(!empty.compass_placed);
+    EXPECT_NEAR(empty.compass_radius_nm, 2.0, 1e-12);
+    EXPECT(empty.panel_x == -1);
+    EXPECT(empty.panel_y == -1);
+
+    ToolSession round = decimal;
+    round.keep_together = true;
+    const ToolSession again = ImportPluginSettings(ExportPluginSettings(round));
+    EXPECT(again.keep_together);
+    EXPECT(NearLatLon(again.ruler_anchor, round.ruler_anchor));
+    EXPECT(NearLatLon(again.compass_center, round.compass_center));
+    EXPECT_NEAR(again.ruler_bearing_deg, round.ruler_bearing_deg, 1e-9);
+    EXPECT_NEAR(again.compass_radius_nm, round.compass_radius_nm, 1e-9);
+    EXPECT(!again.snap_enabled);
+    EXPECT(exported.count("ChartLock") == 0);
+    EXPECT(exported.count("TravarNaCarta") == 0);
+}
+
+double Dot(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
+
+double MinRingGapPx(const MercatorView& view, LatLon center, double radius_nm, Vec2 line_origin, Vec2 normal) {
+    double best = 1e300;
+    for (LatLon point : GeodesicCircle(center, radius_nm, 180)) {
+        const double offset = Dot(view.Project(point) - line_origin, normal);
+        best = std::min(best, std::abs(offset));
+    }
+    return best;
+}
+
+void TestSnap() {
+    const OffsetSnap at_threshold = ChooseSnapOffset(16.0, -80.0, 80.0, kSnapThresholdPx);
+    EXPECT(at_threshold.snapped);
+    EXPECT(at_threshold.target == SnapTarget::Center);
+    const OffsetSnap outside = ChooseSnapOffset(16.1, -80.0, 80.0, kSnapThresholdPx);
+    EXPECT(!outside.snapped);
+    EXPECT_NEAR(outside.offset, 16.1, 1e-12);
+
+    const OffsetSnap nearer_center = ChooseSnapOffset(5.0, -20.0, 20.0, kSnapThresholdPx);
+    EXPECT(nearer_center.snapped);
+    EXPECT(nearer_center.target == SnapTarget::Center);
+    const OffsetSnap nearer_tangent = ChooseSnapOffset(14.0, -20.0, 20.0, kSnapThresholdPx);
+    EXPECT(nearer_tangent.snapped);
+    EXPECT(nearer_tangent.target == SnapTarget::MaxSide);
+    EXPECT_NEAR(nearer_tangent.offset, 20.0, 1e-12);
+    const OffsetSnap other_tangent = ChooseSnapOffset(-14.0, -20.0, 20.0, kSnapThresholdPx);
+    EXPECT(other_tangent.target == SnapTarget::MinSide);
+
+    std::vector<Vec2> ring;
+    for (int i = 0; i < 36; ++i) {
+        const double angle = (2.0 * kPi * i) / 36.0;
+        ring.push_back({std::cos(angle) * 40.0, std::sin(angle) * 40.0});
+    }
+    ring.push_back({5000.0, -4000.0});
+    const NormalSpan filtered = CircleSupportAlongNormal({0.0, 0.0}, ring, {0.0, 1.0});
+    EXPECT(filtered.valid);
+    EXPECT(filtered.max_offset < 50.0);
+    EXPECT(filtered.min_offset > -50.0);
+
+    MercatorView view;
+    view.center = {0.0, 0.0};
+    view.width = 900;
+    view.height = 700;
+    view.view_scale_ppm = 1.0;
+    view.rotation_rad = 0.0;
+    auto project = [&](LatLon ll) { return view.Project(ll); };
+    auto unproject = [&](Vec2 px) { return view.Unproject(px); };
+
+    const LatLon compass = view.center;
+    const double radius_nm = 80.0 / kMetersPerNauticalMile;
+    const Vec2 center_px = project(compass);
+    const Vec2 direction = BearingScreenDirection(compass, 90.0, 0.0, project);
+    const Vec2 normal = UnitLeftNormal(direction);
+    const auto ring_px = [&] {
+        std::vector<Vec2> pixels;
+        for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+            pixels.push_back(project(point));
+        }
+        return pixels;
+    }();
+    const NormalSpan span = CircleSupportAlongNormal(center_px, ring_px, normal);
+    EXPECT(span.valid);
+    EXPECT(span.max_offset > 70.0);
+    EXPECT(span.min_offset < -70.0);
+
+    auto ruler_offset = [&](LatLon anchor) { return Dot(project(anchor) - center_px, normal); };
+    const LatLon toward_center = unproject(center_px + normal * 10.0);
+    const LatLon snapped_center = SnapRulerToCompass(toward_center, 90.0, compass, radius_nm, project, unproject, 0.0);
+    EXPECT(std::abs(ruler_offset(snapped_center)) < 0.75);
+    EXPECT(std::abs(Dot(project(snapped_center) - project(toward_center), direction)) < 0.75);
+
+    const LatLon toward_max = unproject(center_px + normal * (span.max_offset - 10.0));
+    const LatLon snapped_max = SnapRulerToCompass(toward_max, 90.0, compass, radius_nm, project, unproject, 0.0);
+    EXPECT(std::abs(ruler_offset(snapped_max) - span.max_offset) < 1.0);
+    EXPECT(MinRingGapPx(view, compass, radius_nm, project(snapped_max), normal) < 1.25);
+
+    const LatLon toward_min = unproject(center_px + normal * (span.min_offset + 10.0));
+    const LatLon snapped_min = SnapRulerToCompass(toward_min, 90.0, compass, radius_nm, project, unproject, 0.0);
+    EXPECT(std::abs(ruler_offset(snapped_min) - span.min_offset) < 1.0);
+    EXPECT(MinRingGapPx(view, compass, radius_nm, project(snapped_min), normal) < 1.25);
+
+    const LatLon too_far = unproject(center_px + normal * (span.max_offset + 30.0));
+    const LatLon stayed = SnapRulerToCompass(too_far, 90.0, compass, radius_nm, project, unproject, 0.0);
+    EXPECT(stayed.lat == too_far.lat);
+    EXPECT(stayed.lon == too_far.lon);
+
+    const double small_nm = 20.0 / kMetersPerNauticalMile;
+    const NormalSpan small_span = CircleSupportAlongNormal(
+        center_px,
+        [&] {
+            std::vector<Vec2> pixels;
+            for (LatLon point : GeodesicCircle(compass, small_nm, 180)) {
+                pixels.push_back(project(point));
+            }
+            return pixels;
+        }(),
+        normal);
+    EXPECT(small_span.max_offset > 16.0);
+    EXPECT(small_span.max_offset < 28.0);
+    const LatLon prefer_center = SnapRulerToCompass(unproject(center_px + normal * 5.0), 90.0, compass, small_nm, project, unproject, 0.0);
+    EXPECT(std::abs(ruler_offset(prefer_center)) < 0.75);
+    const LatLon prefer_tangent =
+        SnapRulerToCompass(unproject(center_px + normal * 14.0), 90.0, compass, small_nm, project, unproject, 0.0);
+    EXPECT(std::abs(ruler_offset(prefer_tangent) - small_span.max_offset) < 1.0);
+    EXPECT(MinRingGapPx(view, compass, small_nm, project(prefer_tangent), normal) < 1.25);
+
+    const LatLon ruler = view.center;
+    const Vec2 ruler_px = project(ruler);
+    auto center_offset = [&](LatLon point) { return Dot(project(point) - ruler_px, normal); };
+    const LatLon compass_near = SnapCompassToRuler(unproject(ruler_px + normal * 10.0), radius_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(std::abs(center_offset(compass_near)) < 0.75);
+
+    const double max_touch = -span.max_offset;
+    const LatLon compass_max =
+        SnapCompassToRuler(unproject(ruler_px + normal * (max_touch + 10.0)), radius_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(std::abs(center_offset(compass_max) - max_touch) < 1.5);
+    EXPECT(MinRingGapPx(view, compass_max, radius_nm, ruler_px, normal) < 1.5);
+
+    const double min_touch = -span.min_offset;
+    const LatLon compass_min =
+        SnapCompassToRuler(unproject(ruler_px + normal * (min_touch - 10.0)), radius_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(std::abs(center_offset(compass_min) - min_touch) < 1.5);
+    EXPECT(MinRingGapPx(view, compass_min, radius_nm, ruler_px, normal) < 1.5);
+
+    const LatLon compass_far = unproject(ruler_px + normal * (max_touch - 30.0));
+    const LatLon compass_stayed = SnapCompassToRuler(compass_far, radius_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(compass_stayed.lat == compass_far.lat);
+    EXPECT(compass_stayed.lon == compass_far.lon);
+
+    const LatLon compass_prefer_center =
+        SnapCompassToRuler(unproject(ruler_px + normal * 5.0), small_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(std::abs(center_offset(compass_prefer_center)) < 0.75);
+    const LatLon compass_prefer_tangent =
+        SnapCompassToRuler(unproject(ruler_px + normal * 14.0), small_nm, ruler, 90.0, project, unproject, 0.0);
+    EXPECT(MinRingGapPx(view, compass_prefer_tangent, small_nm, ruler_px, normal) < 1.5);
+    EXPECT(std::abs(center_offset(compass_prefer_tangent)) > 10.0);
+
+    view.rotation_rad = 0.4;
+    const Vec2 turned = BearingScreenDirection(compass, 233.0, view.rotation_rad, project);
+    const Vec2 turned_normal = UnitLeftNormal(turned);
+    const LatLon diagonal = SnapRulerToCompass(unproject(center_px + turned_normal * 8.0), 233.0, compass, radius_nm, project, unproject,
+                                               view.rotation_rad);
+    EXPECT(std::abs(Dot(project(diagonal) - center_px, turned_normal)) < 1.0);
+    const NormalSpan turned_span = CircleSupportAlongNormal(
+        center_px,
+        [&] {
+            std::vector<Vec2> pixels;
+            for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+                pixels.push_back(project(point));
+            }
+            return pixels;
+        }(),
+        turned_normal);
+    const LatLon diagonal_tangent = SnapRulerToCompass(unproject(center_px + turned_normal * (turned_span.max_offset - 8.0)), 233.0, compass,
+                                                       radius_nm, project, unproject, view.rotation_rad);
+    EXPECT(MinRingGapPx(view, compass, radius_nm, project(diagonal_tangent), turned_normal) < 1.5);
+
+    view.rotation_rad = 0.0;
+    view.center = {60.0, 0.0};
+    view.width = 1400;
+    view.height = 1400;
+    const LatLon high = view.center;
+    const double high_nm = 0.05;
+    const Vec2 high_px = project(high);
+    const Vec2 high_normal = UnitLeftNormal(BearingScreenDirection(high, 90.0, 0.0, project));
+    std::vector<Vec2> high_ring;
+    for (LatLon point : GeodesicCircle(high, high_nm, 180)) {
+        high_ring.push_back(project(point));
+    }
+    const NormalSpan high_span = CircleSupportAlongNormal(high_px, high_ring, high_normal);
+    EXPECT(high_span.valid);
+    const double naive_px = high_nm * kMetersPerNauticalMile * view.view_scale_ppm;
+    EXPECT(std::abs(high_span.max_offset) > naive_px + 40.0);
+    const LatLon high_snap =
+        SnapRulerToCompass(unproject(high_px + high_normal * (high_span.max_offset - 8.0)), 90.0, high, high_nm, project, unproject, 0.0);
+    EXPECT(MinRingGapPx(view, high, high_nm, project(high_snap), high_normal) < 1.5);
+    EXPECT(std::abs(Dot(project(high_snap) - high_px, high_normal) - high_span.max_offset) < 2.0);
+
+    ToolSession gesture;
+    gesture.ruler_enabled = true;
+    gesture.ruler_placed = true;
+    gesture.compass_enabled = true;
+    gesture.compass_placed = true;
+    gesture.compass_radius_nm = 1.0;
+    EXPECT(SnapGestureActive(gesture, true));
+    EXPECT(!SnapGestureActive(gesture, false));
+    gesture.snap_enabled = true;
+    EXPECT(SnapGestureActive(gesture, false));
+    gesture.keep_together = true;
+    EXPECT(!SnapGestureActive(gesture, true));
+    gesture.keep_together = false;
+    gesture.compass_placed = false;
+    EXPECT(!SnapGestureActive(gesture, true));
+
+    ToolSession snap_store;
+    snap_store.snap_enabled = true;
+    snap_store.ruler_bearing_deg = 233.0;
+    snap_store.compass_radius_nm = 0.23;
+    const ConfigValues snap_values = ExportPluginSettings(snap_store);
+    EXPECT(snap_values.at("SnapEnabled") == "1");
+    EXPECT(ImportPluginSettings(snap_values).snap_enabled);
+    EXPECT_NEAR(ImportPluginSettings(snap_values).compass_radius_nm, 0.23, 1e-9);
+    ConfigValues snap_off = snap_values;
+    snap_off["SnapEnabled"] = "0";
+    EXPECT(!ImportPluginSettings(snap_off).snap_enabled);
+    snap_off.erase("SnapEnabled");
+    EXPECT(!ImportPluginSettings(snap_off).snap_enabled);
+}
+
+void TestChartLock() {
+    EXPECT(kChartLockSeconds == 600.0);
+    ChartLockState idle;
+    EXPECT(!ChartPointerBlocked(idle, false, 0.0));
+    PointerDecision open = DecideChartPointer(false, idle, false, 0.0);
+    EXPECT(!open.pass_to_chart);
+    EXPECT(!open.end_drag);
+
+    PointerDecision ctrl_click = DecideChartPointer(false, idle, true, 0.0);
+    EXPECT(ctrl_click.pass_to_chart);
+    EXPECT(!ctrl_click.end_drag);
+    PointerDecision ctrl_drag = DecideChartPointer(true, idle, true, 50.0);
+    EXPECT(ctrl_drag.pass_to_chart);
+    EXPECT(ctrl_drag.end_drag);
+
+    const double started = 1000.0;
+    const ChartLockState armed = ArmChartLock(started);
+    EXPECT(ChartLockStillChecked(armed, started));
+    EXPECT(ChartLockStillChecked(armed, started + kChartLockSeconds - 0.001));
+    EXPECT(!ChartLockStillChecked(armed, started + kChartLockSeconds));
+    EXPECT(ChartPointerBlocked(armed, false, started + 10.0));
+    PointerDecision checked_drag = DecideChartPointer(true, armed, false, started + 10.0);
+    EXPECT(checked_drag.pass_to_chart);
+    EXPECT(checked_drag.end_drag);
+    PointerDecision checked_move = DecideChartPointer(false, armed, false, started + 10.0);
+    EXPECT(checked_move.pass_to_chart);
+    EXPECT(!checked_move.end_drag);
+
+    const ChartLockState expired = AdvanceChartLock(armed, started + kChartLockSeconds);
+    EXPECT(!expired.checked);
+    EXPECT(!ChartPointerBlocked(expired, false, started + kChartLockSeconds));
+    EXPECT(ChartPointerBlocked(expired, true, started + kChartLockSeconds));
+    PointerDecision after_expiry = DecideChartPointer(true, expired, false, started + kChartLockSeconds);
+    EXPECT(!after_expiry.pass_to_chart);
+    EXPECT(!after_expiry.end_drag);
+
+    const ChartLockState released = DisarmChartLock();
+    EXPECT(!released.checked);
+    EXPECT(!ChartLockStillChecked(AdvanceChartLock(released, started + 1.0), started + 1.0));
+    EXPECT(!DecideChartPointer(true, released, false, started + 1.0).pass_to_chart);
+
+    const double restarted_at = started + 400.0;
+    const ChartLockState restarted = ArmChartLock(restarted_at);
+    EXPECT(ChartLockStillChecked(restarted, started + kChartLockSeconds));
+    EXPECT(ChartLockStillChecked(restarted, restarted_at + kChartLockSeconds - 1.0));
+    EXPECT(!ChartLockStillChecked(restarted, restarted_at + kChartLockSeconds));
+    EXPECT(!AdvanceChartLock(restarted, restarted_at + kChartLockSeconds).checked);
+
+    ConfigValues poisoned;
+    poisoned["ChartLock"] = "1";
+    poisoned["TravarNaCarta"] = "1";
+    poisoned["SnapEnabled"] = "1";
+    const ToolSession imported = ImportPluginSettings(poisoned);
+    EXPECT(imported.snap_enabled);
+    EXPECT(!ChartPointerBlocked(ChartLockState{}, false, 0.0));
+    const ConfigValues exported = ExportPluginSettings(imported);
+    EXPECT(exported.count("ChartLock") == 0);
+    EXPECT(exported.count("TravarNaCarta") == 0);
+    for (const char* key : kPluginConfigKeys) {
+        EXPECT(std::string(key) != "ChartLock");
+        EXPECT(std::string(key) != "TravarNaCarta");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -394,6 +1084,11 @@ int main() {
     TestDatelineSplit();
     TestClippingAndHit();
     TestScreenDirectionAndOverlay();
+    TestKeepTogether();
+    TestCoupledLabels();
+    TestCoupledPersistence();
+    TestSnap();
+    TestChartLock();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed == 0 ? 0 : 1;
 }

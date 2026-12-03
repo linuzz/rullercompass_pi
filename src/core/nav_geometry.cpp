@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -356,6 +357,129 @@ Vec2 RulerLabelPoint(Vec2 a, Vec2 b, double offset_px, RectD rect) {
     return placed;
 }
 
+LabelExtent EstimateLabelExtent(const std::string& text) {
+    LabelExtent extent;
+    if (text.empty()) {
+        return extent;
+    }
+    int glyphs = 0;
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        size_t bytes = 1;
+        if ((lead & 0x80) == 0) {
+            bytes = 1;
+        } else if ((lead & 0xE0) == 0xC0) {
+            bytes = 2;
+        } else if ((lead & 0xF0) == 0xE0) {
+            bytes = 3;
+        } else if ((lead & 0xF8) == 0xF0) {
+            bytes = 4;
+        }
+        if (i + bytes > text.size()) {
+            bytes = 1;
+        }
+        ++glyphs;
+        i += bytes;
+    }
+    // 9 px por glifo e 12 px de borda cobrem a caixinha real (texto + 6 px de
+    // padding) de "233.0° / 053.0°" e de "0.23 NM" no Dialog de 9–10 px.
+    extent.width = static_cast<double>(glyphs) * 9.0 + 12.0;
+    extent.height = 28.0;
+    return extent;
+}
+
+bool LabelBoxesOverlap(Vec2 origin_a, LabelExtent extent_a, Vec2 origin_b, LabelExtent extent_b, double gap_px) {
+    if (!(extent_a.width > 0.0) || !(extent_a.height > 0.0) || !(extent_b.width > 0.0) || !(extent_b.height > 0.0)) {
+        return false;
+    }
+    const double gap = std::max(0.0, gap_px);
+    const bool separated_x = origin_a.x + extent_a.width + gap <= origin_b.x || origin_b.x + extent_b.width + gap <= origin_a.x;
+    const bool separated_y = origin_a.y + extent_a.height + gap <= origin_b.y || origin_b.y + extent_b.height + gap <= origin_a.y;
+    return !separated_x && !separated_y;
+}
+
+namespace {
+
+Vec2 ClampLabelOrigin(Vec2 origin, LabelExtent extent, RectD rect) {
+    constexpr double kMargin = 4.0;
+    const double room_x = rect.Width() - extent.width - kMargin * 2.0;
+    const double room_y = rect.Height() - extent.height - kMargin * 2.0;
+    if (!(room_x > 0.0) || !(room_y > 0.0)) {
+        if (rect.Width() > kMargin * 2.0 && rect.Height() > kMargin * 2.0) {
+            origin.x = std::clamp(origin.x, rect.xmin + kMargin, rect.xmax - kMargin);
+            origin.y = std::clamp(origin.y, rect.ymin + kMargin, rect.ymax - kMargin);
+        }
+        return origin;
+    }
+    origin.x = std::clamp(origin.x, rect.xmin + kMargin, rect.xmax - kMargin - extent.width);
+    origin.y = std::clamp(origin.y, rect.ymin + kMargin, rect.ymax - kMargin - extent.height);
+    return origin;
+}
+
+// A marcação ("233.0° / 053.0°") e o raio ("0.23 NM") nascem perto do mesmo
+// ponto quando a régua passa pelo centro do compasso. Empurra a marcação ao
+// longo da normal da linha; o raio fica ao lado da cruz.
+void SeparateSharedLabels(OverlayModel& model, RectD bounds) {
+    const LabelExtent ruler_ext = EstimateLabelExtent(model.ruler_label);
+    const LabelExtent compass_ext = EstimateLabelExtent(model.compass_label);
+    if (!(ruler_ext.width > 0.0) || !(compass_ext.width > 0.0)) {
+        return;
+    }
+    constexpr double kGap = 6.0;
+    if (!LabelBoxesOverlap(model.ruler_label_px, ruler_ext, model.compass_label_px, compass_ext, kGap)) {
+        return;
+    }
+
+    const Vec2 delta = model.ruler_b - model.ruler_a;
+    const double length = std::hypot(delta.x, delta.y);
+    Vec2 along{1.0, 0.0};
+    Vec2 normal{0.0, -1.0};
+    if (length >= 1e-6) {
+        along = delta * (1.0 / length);
+        normal = {-along.y, along.x};
+    }
+    const Vec2 compass_mid =
+        model.compass_label_px + Vec2{compass_ext.width * 0.5, compass_ext.height * 0.5};
+    const Vec2 ruler_mid = model.ruler_label_px + Vec2{ruler_ext.width * 0.5, ruler_ext.height * 0.5};
+    const Vec2 from_compass = ruler_mid - compass_mid;
+    const double normal_dot = from_compass.x * normal.x + from_compass.y * normal.y;
+    const double along_dot = from_compass.x * along.x + from_compass.y * along.y;
+    const Vec2 normal_away = normal_dot >= 0.0 ? normal : normal * -1.0;
+    const Vec2 along_away = along_dot >= 0.0 ? along : along * -1.0;
+    const Vec2 start = model.ruler_label_px;
+
+    auto clear_of_compass = [&](Vec2 origin) {
+        return !LabelBoxesOverlap(origin, ruler_ext, model.compass_label_px, compass_ext, kGap);
+    };
+    auto slide = [&](Vec2 direction) {
+        Vec2 previous = start;
+        for (int step = 1; step <= 80; ++step) {
+            const Vec2 candidate = ClampLabelOrigin(start + direction * (4.0 * static_cast<double>(step)), ruler_ext, bounds);
+            if (step > 1 && std::hypot(candidate.x - previous.x, candidate.y - previous.y) < 0.25) {
+                return false;
+            }
+            previous = candidate;
+            if (clear_of_compass(candidate)) {
+                model.ruler_label_px = candidate;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (slide(normal_away) || slide(normal_away * -1.0) || slide(along_away) || slide(along_away * -1.0)) {
+        return;
+    }
+
+    const Vec2 pushed = ClampLabelOrigin(
+        model.compass_center + Vec2{-12.0 - compass_ext.width, -10.0 - compass_ext.height}, compass_ext, bounds);
+    if (!LabelBoxesOverlap(model.ruler_label_px, ruler_ext, pushed, compass_ext, kGap)) {
+        model.compass_label_px = pushed;
+    }
+}
+
+}  // namespace
+
 double PixelSpanToNm(double pixels, double view_scale_ppm) {
     if (!(view_scale_ppm > 0.0) || !std::isfinite(pixels)) {
         return 0.0;
@@ -449,6 +573,9 @@ OverlayModel BuildOverlay(const ToolState& tools, const ViewFrame& view, const P
         }
         model.compass_visible = model.compass_center_on_screen || !model.compass_parts.empty();
     }
+    if (model.ruler_visible && model.compass_visible) {
+        SeparateSharedLabels(model, view.bounds);
+    }
     return model;
 }
 
@@ -525,6 +652,207 @@ ViewFrame MercatorView::Frame() const {
     frame.view_scale_ppm = view_scale_ppm;
     frame.rotation_rad = rotation_rad;
     return frame;
+}
+
+Vec2 UnitLeftNormal(Vec2 direction) {
+    const double length = std::hypot(direction.x, direction.y);
+    if (length < 1e-12) {
+        return {0.0, -1.0};
+    }
+    return {-direction.y / length, direction.x / length};
+}
+
+NormalSpan CircleSupportAlongNormal(Vec2 origin, const std::vector<Vec2>& ring_px, Vec2 unit_normal) {
+    NormalSpan span;
+    if (ring_px.size() < 3) {
+        return span;
+    }
+    struct Sample {
+        double along = 0;
+        double radius = 0;
+    };
+    std::vector<Sample> samples;
+    samples.reserve(ring_px.size());
+    std::vector<double> radii;
+    radii.reserve(ring_px.size());
+    for (Vec2 point : ring_px) {
+        const Vec2 delta = point - origin;
+        Sample sample;
+        sample.along = delta.x * unit_normal.x + delta.y * unit_normal.y;
+        sample.radius = std::hypot(delta.x, delta.y);
+        if (!std::isfinite(sample.along) || !std::isfinite(sample.radius)) {
+            continue;
+        }
+        samples.push_back(sample);
+        radii.push_back(sample.radius);
+    }
+    if (samples.size() < 3) {
+        return span;
+    }
+    const size_t mid = radii.size() / 2;
+    std::nth_element(radii.begin(), radii.begin() + static_cast<std::ptrdiff_t>(mid), radii.end());
+    const double cutoff = std::max(radii[mid] * 3.0, 1.0);
+    double tmin = std::numeric_limits<double>::infinity();
+    double tmax = -std::numeric_limits<double>::infinity();
+    int used = 0;
+    for (const Sample& sample : samples) {
+        if (sample.radius > cutoff) {
+            continue;
+        }
+        tmin = std::min(tmin, sample.along);
+        tmax = std::max(tmax, sample.along);
+        ++used;
+    }
+    if (used < 3 || !(tmax > tmin)) {
+        return span;
+    }
+    span.min_offset = tmin;
+    span.max_offset = tmax;
+    span.valid = true;
+    return span;
+}
+
+OffsetSnap ChooseSnapOffset(double proposed_offset, double min_side, double max_side, double threshold_px) {
+    OffsetSnap best;
+    best.offset = proposed_offset;
+    if (!std::isfinite(proposed_offset) || !std::isfinite(threshold_px) || !(threshold_px >= 0.0)) {
+        return best;
+    }
+    const SnapTarget sides[] = {SnapTarget::Center, SnapTarget::MinSide, SnapTarget::MaxSide};
+    const double offsets[] = {0.0, min_side, max_side};
+    bool found = false;
+    double best_distance = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(offsets[i])) {
+            continue;
+        }
+        const double distance = std::abs(proposed_offset - offsets[i]);
+        if (distance > threshold_px) {
+            continue;
+        }
+        const bool closer = !found || distance < best_distance - 1e-6;
+        const bool tie_to_center =
+            found && std::abs(distance - best_distance) <= 1e-6 && sides[i] == SnapTarget::Center;
+        if (closer || tie_to_center) {
+            found = true;
+            best_distance = distance;
+            best.snapped = true;
+            best.target = sides[i];
+            best.offset = offsets[i];
+        }
+    }
+    return best;
+}
+
+Vec2 BearingScreenDirection(LatLon origin, double bearing_deg, double rotation_rad, const Projector& project) {
+    const double bearing = NormalizeBearing(bearing_deg);
+    const Vec2 fallback = ScreenDirectionFromTrueBearing(bearing, rotation_rad);
+    if (!project || !std::isfinite(origin.lat) || !std::isfinite(origin.lon)) {
+        return fallback;
+    }
+    double sample_nm = 2.0;
+    LatLon sample = RhumbDestination(origin, bearing, sample_nm);
+    for (int guard = 0; guard < 6 && std::abs(NormalizeLongitude(sample.lon - origin.lon)) > 20.0 && sample_nm > 0.02; ++guard) {
+        sample_nm *= 0.25;
+        sample = RhumbDestination(origin, bearing, sample_nm);
+    }
+    const Vec2 delta = project(sample) - project(origin);
+    const double length = std::hypot(delta.x, delta.y);
+    if (length < 1.0) {
+        return fallback;
+    }
+    return delta * (1.0 / length);
+}
+
+namespace {
+
+std::vector<Vec2> ProjectRing(LatLon center, double radius_nm, int segments, const Projector& project) {
+    std::vector<Vec2> pixels;
+    if (!project) {
+        return pixels;
+    }
+    const std::vector<LatLon> ring = GeodesicCircle(center, radius_nm, segments);
+    pixels.reserve(ring.size());
+    for (LatLon point : ring) {
+        pixels.push_back(project(point));
+    }
+    return pixels;
+}
+
+}  // namespace
+
+LatLon SnapRulerToCompass(LatLon proposed_anchor,
+                          double bearing_deg,
+                          LatLon compass_center,
+                          double radius_nm,
+                          const Projector& project,
+                          const Unprojector& unproject,
+                          double rotation_rad,
+                          double threshold_px,
+                          int circle_segments) {
+    if (!project || !unproject || !(radius_nm >= 0.01)) {
+        return proposed_anchor;
+    }
+    const Vec2 direction = BearingScreenDirection(proposed_anchor, bearing_deg, rotation_rad, project);
+    const Vec2 normal = UnitLeftNormal(direction);
+    const Vec2 center_px = project(compass_center);
+    const Vec2 anchor_px = project(proposed_anchor);
+    const NormalSpan span = CircleSupportAlongNormal(center_px, ProjectRing(compass_center, radius_nm, circle_segments, project), normal);
+    const double proposed = (anchor_px.x - center_px.x) * normal.x + (anchor_px.y - center_px.y) * normal.y;
+    const OffsetSnap choice =
+        ChooseSnapOffset(proposed, span.valid ? span.min_offset : 0.0, span.valid ? span.max_offset : 0.0, threshold_px);
+    if (!choice.snapped) {
+        return proposed_anchor;
+    }
+    const Vec2 snapped = anchor_px + normal * (choice.offset - proposed);
+    return unproject(snapped);
+}
+
+LatLon SnapCompassToRuler(LatLon proposed_center,
+                          double radius_nm,
+                          LatLon ruler_anchor,
+                          double bearing_deg,
+                          const Projector& project,
+                          const Unprojector& unproject,
+                          double rotation_rad,
+                          double threshold_px,
+                          int circle_segments) {
+    if (!project || !unproject || !(radius_nm >= 0.01)) {
+        return proposed_center;
+    }
+    const Vec2 direction = BearingScreenDirection(ruler_anchor, bearing_deg, rotation_rad, project);
+    const Vec2 normal = UnitLeftNormal(direction);
+    const Vec2 anchor_px = project(ruler_anchor);
+    auto signed_offset = [&](Vec2 point) {
+        return (point.x - anchor_px.x) * normal.x + (point.y - anchor_px.y) * normal.y;
+    };
+    auto support_at = [&](LatLon center) {
+        return CircleSupportAlongNormal(project(center), ProjectRing(center, radius_nm, circle_segments, project), normal);
+    };
+
+    const NormalSpan first = support_at(proposed_center);
+    const double proposed = signed_offset(project(proposed_center));
+    const double min_touch = first.valid ? -first.min_offset : 0.0;
+    const double max_touch = first.valid ? -first.max_offset : 0.0;
+    const OffsetSnap choice = ChooseSnapOffset(proposed, min_touch, max_touch, threshold_px);
+    if (!choice.snapped) {
+        return proposed_center;
+    }
+
+    LatLon current = proposed_center;
+    for (int iter = 0; iter < 3; ++iter) {
+        const NormalSpan span = iter == 0 ? first : support_at(current);
+        double target = 0.0;
+        if (choice.target == SnapTarget::MinSide) {
+            target = span.valid ? -span.min_offset : 0.0;
+        } else if (choice.target == SnapTarget::MaxSide) {
+            target = span.valid ? -span.max_offset : 0.0;
+        }
+        const Vec2 center_px = project(current);
+        const double offset = signed_offset(center_px);
+        current = unproject(center_px + normal * (target - offset));
+    }
+    return current;
 }
 
 }  // namespace navtools
