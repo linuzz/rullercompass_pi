@@ -1,0 +1,237 @@
+# Log de funcionalidades pedidas pelo Linus
+
+## Regra
+
+Nenhuma funcionalidade listada neste log pode ser modificada ou removida, a menos que o usuário (Linus) peça expressamente para modificá-la ou retirá-la.
+
+Toda nova funcionalidade expressamente pedida por ele deve ser adicionada a este log no mesmo pull request. O mesmo vale quando ele pede expressamente para alterar ou retirar uma funcionalidade já listada: o log é atualizado nesse mesmo pull request. A entrada antiga permanece no histórico, marcada como substituída, e passa a valer o pedido novo.
+
+Pedido expresso é o que o Linus escreveu: uma funcionalidade, uma mudança de comportamento ou uma remoção. Aceitar um pull request, deixar um agente decidir um detalhe, ou corrigir um defeito de compilação não autoriza mudar o que está descrito aqui.
+
+Quando duas entradas tratam do mesmo ponto, vale a mais recente em que o Linus pediu expressamente a mudança. O histórico anterior não autoriza reverter essa mudança.
+
+Corrigir um defeito que impede uma funcionalidade listada de funcionar como este log descreve não é modificação da funcionalidade. Mudar o comportamento descrito é modificação e exige pedido expresso.
+
+## Como ler
+
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.5 (PRs #1 a #8) e no pedido da 1.0.6, que ainda não foi mergeado. O estado de cada item é **em vigor** ou **substituído**.
+
+O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
+
+## O que continua em vigor
+
+- Plugin OpenCPN `navtools_pi`: uma régua paralela e um compasso náutico sobre a carta. Ver [1.0.0](#v100-plugin).
+- Build Windows Win32 para o OpenCPN 5.12 oficial, com o metadata que o Plugin Manager instala e o português da lista de plugins legível. Ver [1.0.1](#v101-win32). Substitui o alvo Windows x64 da publicação inicial.
+- Rótulos desenhados na carta na orientação certa, no OpenGL e no DC. Ver [1.0.2](#v102-rotulos).
+- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows. Ver [1.0.0, release](#v100-release).
+- Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. Ver [PR #5](#pr5-latest).
+- Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
+- Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
+- Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
+- Menu de contexto da carta com **Center chart dividers here**. Ver [1.0.4](#v104-menu).
+- Direção da régua pela projeção Mercator exata, estável no zoom. Ver [1.0.5, direção](#v105-direcao).
+- Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o checkbox correspondente. Ver [1.0.5, arraste](#v105-arraste). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
+- Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). A digitação da vírgula no Windows ainda falha e foi pedida de novo para a 1.0.6. Ver [1.0.6](#v106-virgula).
+- Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
+
+## Histórico
+
+<a id="v100-plugin"></a>
+
+### 1.0.0 — plugin `navtools_pi` (PR #1)
+
+**Estado:** em vigor, com as alterações posteriores indicadas nas seções seguintes.
+
+**Pedido:** publicar neste repositório (`linuzz/rullercompass_pi`) o código do plugin OpenCPN de régua paralela e compasso náutico (`navtools_pi`), a partir do fonte que o Linus entregou, substituindo o README inicial do GitHub pelo README do plugin, sem deixar arquivos de `uploads/` no repositório. O código do plugin entregue permanece intacto, salvo pedido expresso posterior.
+
+O que esse plugin é, e o que continua valendo:
+
+- Há uma régua paralela e um compasso náutico. Os dois podem ficar ligados ao mesmo tempo. Continua havendo só uma de cada.
+- O painel da barra chama-se **Ferramentas náuticas**. **Régua paralela** e **Compasso náutico** ligam cada ferramenta. **Centralizar** põe a ferramenta no centro da carta visível. Com os dois acoplados, **Centralizar** em qualquer um dos botões põe os dois no centro (pedido da 1.0.3).
+- **Régua paralela.** Reta na marcação verdadeira, de `0,0°` a `359,9°`. `000°` é o norte e o sentido é horário. O rótulo mostra a marcação e a recíproca, por exemplo `045.0° / 225.0°`. A linha é uma loxodromia: na carta de Mercator continua reta e com a mesma marcação. A âncora fica em latitude e longitude, então a régua acompanha o pan e o zoom. A marcação é verdadeira. O plugin não aplica declinação magnética. A direção na tela, a partir da 1.0.5, sai da projeção Mercator exata e não de uma corda entre dois pixels.
+- **Compasso náutico.** Círculo cujo raio é uma distância geodésica em milhas náuticas, de `0,01` a `9999`. O círculo é calculado na esfera em que 1 minuto de latitude vale 1 NM e só depois projetado para a tela, ponto a ponto, de modo que o raio permaneça o mesmo em qualquer latitude e em qualquer zoom. No centro há uma cruz. Um raio aponta o norte verdadeiro. O rótulo mostra o valor, por exemplo `2.5 NM`.
+- Há desenho para os dois modos gráficos do OpenCPN no Windows: OpenGL (`RenderGLOverlay` / `RenderGLOverlayMultiCanvas`) e DC (`RenderOverlay` / `RenderOverlayMultiCanvas`). Desligar o OpenGL nas opções de exibição não esconde as ferramentas. As cores acompanham o esquema dia, crepúsculo e noite. A orientação dos rótulos está na 1.0.2.
+- Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam com o pan e o zoom normais da carta.
+- O painel, a marcação, o raio, as âncoras e a posição da janela são gravados no `wxFileConfig` do OpenCPN, em `/PlugIns/navtools_pi`. Acoplar, grudar e ajustar raio/ângulo também ficam gravados (1.0.3 e 1.0.5). Travar na carta não fica gravado.
+- O workflow `.github/workflows/build-windows.yml` dispara em `push` na `main`, em `pull_request` e em `workflow_dispatch`, com build de Windows e de Linux e com upload dos artefatos `.dll` e `.tar.gz`. O alvo Windows x64 desse primeiro pedido foi substituído pelo Win32 na 1.0.1. O job de Linux permanece.
+
+O arraste descrito na 1.0.0 (mover pela linha, pela cruz ou pela circunferência sem mudar marcação nem raio) foi substituído pela [1.0.5](#v105-arraste).
+
+<a id="v100-release"></a>
+
+### 1.0.0 — release contínua `latest` e tags `v*` (PR #2)
+
+**Estado:** em vigor. O título e os binários deixaram de ser x64 na 1.0.1. A limpeza dos assets da `latest` entrou no [PR #5](#pr5-latest). A versão do plugin neste pedido ainda era `1.0.0`.
+
+**Pedido:** o workflow publica automaticamente `navtools_pi.dll` e o `.tar.gz` instalável no OpenCPN nas GitHub Releases.
+
+- `permissions: contents: write` no workflow ou no job de Windows.
+- O workflow também dispara em tags `v*`, além de `push` na `main`, `pull_request` e `workflow_dispatch`.
+- Publicar ou atualizar a release quando o workflow roda em `push` na `main`, em tag `v*` ou em `workflow_dispatch`. Em `pull_request` a release não muda.
+- Tag `v*`: cria ou atualiza a release com o nome da tag, sem mexer nas outras releases.
+- `push` na `main` ou `workflow_dispatch`: cria ou atualiza a release contínua de tag `latest` e substitui os assets pela compilação mais recente da `main`.
+- O upload de artefato do Actions continua, inclusive nos pull requests.
+- O README aponta o download para a aba Releases: `https://github.com/linuzz/rullercompass_pi/releases`.
+
+<a id="v101-win32"></a>
+
+### 1.0.1 — build Win32 para o OpenCPN 5.12 (PR #3)
+
+**Estado:** em vigor. Substitui o alvo Windows x64 da 1.0.0.
+
+**Pedido:** o OpenCPN 5.12.4-0 oficial no Windows é um processo de 32 bits (`C:\Program Files (x86)\OpenCPN\`, `wxmsw32u_core_vc14x.dll` sem sufixo `_x64`). A DLL x64 falhava com o erro 193 (`is not a valid Win32 application`). O plugin tem de instalar e carregar nesse OpenCPN, e o português da lista de plugins não pode aparecer quebrado (`RÃ©gua paralela e compasso nÃ¡utico sobre a carta`).
+
+O que permanece:
+
+- Build Windows Win32 (`-A Win32`), wxWidgets 3.2.x de 32 bits (`vc14x_dll`), link contra `wxmsw32u_core_vc14x.dll` e `wxbase32u_vc14x.dll`, sem sufixo `_x64`, e contra a `opencpn.lib` de 32 bits de `OpenCPN/opencpn-libs` (`api-18` / `msvc-wx32`).
+- A DLL depende só do que o OpenCPN 5.12 e o Windows já fornecem. No CI, `dumpbin /headers` mostra `machine (x86)` e `dumpbin /dependents` mostra `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e `opencpn.exe`, sem DLL `_x64`.
+- O `metadata.xml` declara `<target>msvc-wx32</target>`, `<target-version>10</target-version>` e `<target-arch>x86</target-arch>`, no padrão dos plugins Win32 oficiais conferidos para o `OCPN_OSDetail` `x86_64 ; msvc-wx32 ; 10`. O `x86_64` desse detalhe é a CPU da máquina, não o ABI do processo.
+- `<tarball-url>` aponta para o arquivo real da release `latest` (`https://github.com/linuzz/rullercompass_pi/releases/download/latest/<nome-do-tarball>.tar.gz`). Sem essa URL o Plugin Manager procura um tarball de nome vazio no cache.
+- O resumo em português na lista de plugins aparece legível. No OpenCPN 5.12 esse resumo é mostrado com a página ANSI do Windows, então o `metadata.xml` empacotado vai em Windows-1252. Voltar esse arquivo empacotado para UTF-8 reintroduz o texto quebrado que o Linus pediu para corrigir. Os textos da janela do plugin continuam UTF-8, lidos com `wxString::FromUTF8`, e o MSVC compila as fontes com `/utf-8`.
+- A release publica a `navtools_pi.dll` de 32 bits e o `.tar.gz` correspondente. O nome do pacote segue `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz`.
+- Antes de importar por cima de uma DLL que falhou ao carregar, o OpenCPN precisa ser fechado e a `navtools_pi.dll` antiga apagada de `C:\Program Files (x86)\OpenCPN\plugins\` e de `%LOCALAPPDATA%\opencpn\plugins\`. O bump para `1.0.1` foi pedido para o Plugin Manager tratar o pacote como versão nova depois dessa falha.
+
+<a id="v102-rotulos"></a>
+
+### 1.0.2 — rótulos na orientação certa (PR #4)
+
+**Estado:** em vigor.
+
+**Pedido:** no OpenCPN no Windows com OpenGL ativo, os rótulos desenhados sobre a carta (`2 NM` e `233.0° / 053.0°`) apareciam de cabeça para baixo, espelhados no eixo Y, dentro das caixinhas. A orientação vertical no OpenGL fica correta. O caminho DC (`RenderOverlay`) continua com o texto na orientação normal, sem inversão. A versão do plugin passou a `1.0.2`, e o tarball a `navtools_pi-1.0.2_msvc-wx32-10-x86.tar.gz`.
+
+<a id="pr5-latest"></a>
+
+### Limpeza da release `latest` (PR #5)
+
+**Estado:** em vigor. Não houve bump de versão; o plugin continuava na `1.0.2` quando o pedido entrou.
+
+**Pedido:** na release contínua `latest`, os `.tar.gz` de versões anteriores se acumulavam (`navtools_pi-1.0.0_…`, `navtools_pi-1.0.1_…`, `navtools_pi-1.0.2_…` juntos), porque o upload só substitui arquivos com o mesmo nome.
+
+- Antes de publicar a release `latest`, o workflow remove os assets antigos que não fazem parte do build atual.
+- Depois da publicação, a `latest` mostra apenas a versão mais recente: `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz` e `navtools_pi.dll`.
+- Tags `v*` continuam só criando ou atualizando a release daquela tag, sem mexer nas outras.
+
+<a id="v103-acoplar"></a>
+
+### 1.0.3 — acoplar régua e compasso (PR #6)
+
+**Estado:** em vigor. A versão passou de `1.0.2` para `1.0.3`.
+
+**Pedido:** checkbox no painel **Ferramentas náuticas**, em português, com o texto **Manter régua e compasso juntos**, gravado no `wxFileConfig` junto com as demais configurações.
+
+- Marcado, alinha imediatamente os dois no mesmo ponto geográfico: a régua passa pelo centro do compasso. Se só a régua já tinha posição, o compasso vai até ela.
+- Arrastar a régua move o centro do compasso e mantém o raio.
+- Arrastar a cruz do centro do compasso move a régua e mantém a marcação verdadeira.
+- **Centralizar**, em qualquer um dos dois botões, centraliza os dois no centro da carta.
+- Desmarcado, cada um volta a se mover sozinho.
+- Os rótulos da marcação (`233.0° / 053.0°`) e do raio (`0.23 NM`) não se sobrepõem quando os dois compartilham o centro. A marcação fica acima do raio.
+
+O pedido original desta versão dizia que arrastar a circunferência só alterava o raio, sem deslocar o centro nem a régua. Isso foi **substituído** pela [1.0.5](#v105-arraste): no modo padrão, a circunferência move o conjunto e o raio fica fixo.
+
+<a id="v103-snap"></a>
+
+### 1.0.3 — snap (PR #6)
+
+**Estado:** em vigor, no mesmo PR e na mesma versão `1.0.3`.
+
+**Pedido:** grudar a régua e o compasso quando o usuário segura `Shift` durante o arraste, ou quando o checkbox **Grudar na tangente/centro (ou Shift)** está marcado. O checkbox fica gravado no `wxFileConfig`. `Shift` gruda só naquele arraste.
+
+Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter régua e compasso juntos** marcado, o acoplamento continua movendo os dois juntos e o snap não briga com ele.
+
+- Arrastando a linha: ela gruda no encaixe mais próximo entre as duas tangentes paralelas à marcação atual (uma de cada lado do círculo, à distância do raio) e o centro do círculo, se esse encaixe estiver dentro de um limiar confortável de cerca de 14 a 18 pixels na tela. Fora do limiar, nada gruda. O limiar vigente é 16 pixels.
+- Arrastando o círculo: o centro gruda no encaixe mais próximo entre o centro sobre a linha e as duas tangências (distância perpendicular do centro à linha igual ao raio), no mesmo limiar.
+- A tangência usa a mesma geometria com que o círculo é desenhado, para a linha encostar na circunferência que aparece na carta, ou exatamente na cruz. A partir da 1.0.5, o snap usa a mesma direção exata da reta desenhada. No modo padrão da 1.0.5, o snap também vale quando o movimento é feito pela circunferência, não só pela cruz.
+
+<a id="v103-trava"></a>
+
+### 1.0.3 — trava na carta (PR #6)
+
+**Estado:** em vigor, no mesmo PR e na mesma versão `1.0.3`.
+
+**Pedido:** travar a régua e o compasso na carta para não interferir na seleção de objetos, enquanto `Ctrl` está preso (`ControlDown`) ou enquanto o checkbox **Travar na carta (ou Ctrl)** está marcado.
+
+- Os dois continuam desenhados nas suas coordenadas geográficas, mas não podem ser selecionados nem arrastados. Clique, arraste e movimento do mouse ignoram o hit-test da linha, do centro e da circunferência e voltam para o OpenCPN, que pode selecionar e arrastar waypoints, rotas ou qualquer objeto próximo ou por baixo.
+- Se já havia um arraste quando a trava entra, o arraste termina na hora.
+- Marcar o checkbox inicia um timer oculto de 10 minutos (600 segundos). Não há contagem regressiva nem texto de timer na interface. Ao completar os 10 minutos, o checkbox se desmarca sozinho.
+- Desmarcar antes dos 10 minutos cancela o timer. Marcar de novo reinicia os 10 minutos.
+- O checkbox não fica gravado entre sessões. O OpenCPN abre sempre destravado.
+- O timer é parado no `DeInit` e no destrutor do plugin, para descarregar o plugin sem crash.
+- O botão direito continua abrindo o menu da carta com a trava ou com `Ctrl` ativos (pedido da 1.0.4, que usa esse clique).
+
+<a id="v104-menu"></a>
+
+### 1.0.4 — Center chart dividers here (PR #7)
+
+**Estado:** em vigor. A versão passou de `1.0.3` para `1.0.4`.
+
+**Pedido:** opção no menu de contexto (botão direito na carta) com o texto exato `Center chart dividers here`.
+
+- O item entra no menu de contexto da carta em `Init()` (`AddCanvasContextMenuItem`) e sai em `DeInit()` (`RemoveCanvasContextMenuItem`). `OnContextMenuItemCallback` trata o id, com as capacidades necessárias (`WANTS_CURSOR_LATLON` e a instalação de itens de menu de contexto).
+- A coordenada é a do ponto em que o botão direito foi clicado na carta, não a do cursor que o OpenCPN continua atualizando enquanto o mouse se move sobre o menu. O clique é capturado no `RightDown`, com a conversão da carta, também com **Travar na carta** ou `Ctrl` ativos, sem consumir o botão direito. `SetCursorLatLon` só serve de fallback.
+- A ação põe o compasso náutico nessa coordenada. Se o compasso estava oculto, passa a aparecer, e o checkbox do painel acompanha quando o painel está aberto.
+- Com **Manter régua e compasso juntos** marcado, a régua vai para o mesmo ponto.
+- A tela é atualizada e a posição é gravada como no restante do plugin.
+
+<a id="v105-direcao"></a>
+
+### 1.0.5 — direção Mercator estável no zoom (PR #8)
+
+**Estado:** em vigor. A versão passou de `1.0.4` para `1.0.5`.
+
+**Pedido:** a direção da régua paralela vem da projeção Mercator exata. A linha reta não desvia ao dar zoom in ou zoom out, mesmo longe do ponto central.
+
+- A direção na tela sai da marcação verdadeira já com a rotação da carta (`ScreenDirectionFromTrueBearing`), e não da diferença entre dois pixels inteiros separados por uma corda curta.
+- A âncora é projetada em ponto flutuante (`GetDoubleCanvasPixLL`), sem arredondar para pixel inteiro.
+- O snap usa essa mesma direção, para continuar coincidindo com a reta desenhada.
+
+<a id="v105-arraste"></a>
+
+### 1.0.5 — arraste move; ajuste só com `Alt` ou checkbox (PR #8)
+
+**Estado:** em vigor. Substitui o arraste da [1.0.0](#v100-plugin) e a regra da [1.0.3](#v103-acoplar) em que arrastar a circunferência só mudava o raio.
+
+**Pedido:** por padrão, o arraste move o conjunto e mantém distância e ângulo. Modificar o raio (distância) ou o ângulo exige segurar `Alt` ou marcar o checkbox.
+
+Checkbox no painel **Ferramentas náuticas**: **Ajustar raio/ângulo ao arrastar (ou Alt)**, gravado no `wxFileConfig`. O texto curto do rodapé do painel descreve esse comportamento.
+
+Sem `Alt` e com o checkbox desmarcado (mover):
+
+- Arrastar a linha reta move a régua e mantém o ângulo. Se **Manter régua e compasso juntos** estiver marcado, o compasso vai junto. O snap entra se `Shift` ou o checkbox de snap estiver ativo.
+- Arrastar a cruz do centro ou a circunferência move o compasso e mantém o raio. Na circunferência, o offset entre o clique inicial e o centro é preservado: o círculo acompanha o mouse e não salta para baixo do ponteiro. Se os dois estão acoplados, a régua vai junto. O snap entra se estiver ativo.
+
+Com `Alt` (`AltDown`) ou com o checkbox marcado (ajustar):
+
+- Arrastar a circunferência modifica o raio em milhas náuticas e atualiza o painel na hora.
+- Arrastar a linha modifica a marcação verdadeira, girando em torno da âncora (o centro do compasso, quando estão acoplados), respeitando a rotação da carta, e atualiza o campo de marcação na hora. O giro não fica instável se o cursor estiver quase em cima da âncora.
+- Arrastar a cruz do centro continua só movendo o centro.
+
+<a id="v105-decimais"></a>
+
+### 1.0.5 — ponto e vírgula nos campos numéricos (PR #8)
+
+**Estado:** em vigor como pedido. No Windows, digitar a vírgula ainda falha; essa correção foi pedida de novo na [1.0.6](#v106-virgula) e ainda não foi mergeada.
+
+**Pedido:** nos campos **Marcação verdadeira (°)** e **Raio (NM)**, ponto (`.`) e vírgula (`,`) são o mesmo separador decimal, de forma intercambiável, na digitação e ao colar. Não é preciso selecionar opção nenhuma e não depende do locale do Windows nem do wxWidgets. As setas de incremento continuam funcionando. `233,5` e `233.5` são a mesma marcação. `0,23` e `0.23` são o mesmo raio.
+
+<a id="v106-virgula"></a>
+
+### 1.0.6 — digitar a vírgula no Windows (em andamento)
+
+**Estado:** pedida, ainda não mergeada na data deste registro (2026-12-03). Não há release `1.0.6`.
+
+**Pedido:** no Windows (OpenCPN Win32, `msvc-wx32`, wxWidgets 3.2.8), o teste da `1.0.5` (PR #8) ainda não deixava escrever a vírgula no campo. Digitar e colar `.` e `,` tem de funcionar nos campos de marcação verdadeira e de raio, em qualquer locale, sem precisar selecionar o texto antes. As setas, a edição pelo teclado, a confirmação (Enter ou saída do campo) e a sincronização com o desenho na carta continuam funcionando. A versão do plugin sobe de `1.0.5` para `1.0.6` no pull request que entregar essa correção.
+
+Quem entregar a 1.0.6 atualiza esta seção no mesmo pull request, marca o que passou a estar em vigor e não apaga o pedido da 1.0.5.
+
+<a id="este-log"></a>
+
+### Manutenção deste log
+
+**Estado:** em vigor. Pedido expresso do Linus, registrado neste arquivo. Não altera o código C++ nem a versão do plugin.
+
+**Pedido:**
+
+- Este log fica na raiz do repositório (`FEATURES_LOG.md`) e registra, de forma permanente, as funcionalidades que o Linus pediu expressamente.
+- Nenhuma funcionalidade listada pode ser modificada ou removida sem pedido expresso dele para modificá-la ou retirá-la.
+- Toda funcionalidade nova, alteração ou remoção pedida expressamente por ele entra neste log no mesmo pull request.
+- Quem for alterar o repositório lê este arquivo antes da alteração. As instruções dessa obrigação estão em `AGENTS.md` e em `.cursor/rules/features-log.mdc`. Essas instruções fazem parte deste pedido e não podem ser afrouxadas sem pedido expresso do Linus.

@@ -1,0 +1,18 @@
+---
+description: Protege as funcionalidades que o Linus pediu, listadas em FEATURES_LOG.md
+alwaysApply: true
+---
+
+Before any change in this repository, read `FEATURES_LOG.md` at the repo root, in full.
+
+Do not modify or remove any feature listed in `FEATURES_LOG.md` unless Linus expressly asks to change or remove it. When Linus expressly asks for a new feature, a change, or a removal, update `FEATURES_LOG.md` in the same pull request. A later express request wins over an earlier entry; keep the old entry and mark it superseded.
+
+The same obligation is in `AGENTS.md`. Do not weaken `FEATURES_LOG.md`, `AGENTS.md`, or this rule unless Linus expressly asks.
+
+A fix that makes a listed feature work as the log describes is not a change to that feature. Changing the described behavior is a modification and requires an express request.
+
+Antes de qualquer alteração neste repositório, leia `FEATURES_LOG.md` na raiz, por inteiro.
+
+- Não modifique nem remova qualquer funcionalidade listada em `FEATURES_LOG.md`, salvo pedido expresso do Linus para modificá-la ou retirá-la.
+- Quando o Linus pedir expressamente uma funcionalidade nova, uma alteração ou uma remoção, atualize `FEATURES_LOG.md` no mesmo pull request. A entrada antiga permanece, marcada como substituída. Vale o pedido mais recente.
+- Não afrouxe `FEATURES_LOG.md`, `AGENTS.md` nem esta regra sem pedido expresso do Linus.
