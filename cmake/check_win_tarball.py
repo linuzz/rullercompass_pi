@@ -54,8 +54,12 @@ def main(argv: list[str]) -> int:
                 raise SystemExit(f"catálogo {language} não é um .mo gettext")
             if "Ferramentas náuticas".encode("utf-8") not in catalog:
                 raise SystemExit(f"catálogo {language} sem a tradução do diálogo")
-            if "Centralizar o compasso aqui".encode("utf-8") not in catalog:
+            if "Centralizar ERBL aqui".encode("utf-8") not in catalog:
                 raise SystemExit(f"catálogo {language} sem o menu de contexto")
+            if "Régua paralela (EBL)".encode("utf-8") not in catalog:
+                raise SystemExit(f"catálogo {language} sem a régua (EBL)")
+            if "Compasso náutico (VRM)".encode("utf-8") not in catalog:
+                raise SystemExit(f"catálogo {language} sem o compasso (VRM)")
 
         extracted = archive.extractfile(metadata_name)
         if extracted is None:
