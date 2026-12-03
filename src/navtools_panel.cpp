@@ -1,5 +1,6 @@
 #include "navtools_panel.h"
 
+#include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 
@@ -10,8 +11,12 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/clipbrd.h>
-#include <wx/dcmemory.h>
+#include <wx/control.h>
+#include <wx/dcbuffer.h>
+#include <wx/dcclient.h>
 #include <wx/panel.h>
+#include <wx/renderer.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/spinbutt.h>
 #include <wx/stattext.h>
@@ -29,43 +34,246 @@ std::string Utf8Of(const wxString& text) {
 
 wxString FromUtf8(const std::string& text) { return wxString::FromUTF8(text.c_str()); }
 
-wxPoint IconPoint(navtools::Vec2 point, wxPoint origin, double pixels) {
-    return {origin.x + static_cast<int>(std::lround(point.x * pixels)),
-            origin.y - static_cast<int>(std::lround(point.y * pixels))};
-}
-
-wxBitmap ShipCentreBitmap(bool centred, const wxColour& ink, const wxColour& face) {
-    constexpr int kSize = 40;
-    wxBitmap bitmap(kSize, kSize, 24);
-    wxMemoryDC dc(bitmap);
-    dc.SetBackground(wxBrush(face));
-    dc.Clear();
-    dc.SetPen(wxPen(ink, 2));
-    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+void DrawModeIcon(wxDC& dc, const wxRect& rect, bool centred, const wxColour& ink) {
     const navtools::ModeIconLayout layout =
         navtools::ModeIconLayoutFor(centred ? navtools::ShipCentreMode::Centred : navtools::ShipCentreMode::OffCentred);
-    const wxPoint origin(kSize / 2, kSize / 2);
-    constexpr double kPlace = 7.0;
     navtools::CrosshairTick ticks[4];
     navtools::FourCrosshairTicks(layout.crosshair, ticks);
-    for (const navtools::CrosshairTick& tick : ticks) {
-        dc.DrawLine(IconPoint(tick.from, origin, kPlace), IconPoint(tick.to, origin, kPlace));
-    }
     double hull_x[navtools::kShipHullCount];
     double hull_y[navtools::kShipHullCount];
     navtools::ShipHullLocal(hull_x, hull_y);
-    const wxPoint ship = IconPoint(layout.ship, origin, kPlace);
-    wxPoint polygon[navtools::kShipHullCount];
-    constexpr double kHull = 8.0;
+
+    double min_x = ticks[0].from.x;
+    double max_x = ticks[0].from.x;
+    double min_y = ticks[0].from.y;
+    double max_y = ticks[0].from.y;
+    auto grow = [&](double x, double y) {
+        min_x = std::min(min_x, x);
+        max_x = std::max(max_x, x);
+        min_y = std::min(min_y, y);
+        max_y = std::max(max_y, y);
+    };
+    for (const navtools::CrosshairTick& tick : ticks) {
+        grow(tick.from.x, tick.from.y);
+        grow(tick.to.x, tick.to.y);
+    }
     for (int i = 0; i < navtools::kShipHullCount; ++i) {
         const navtools::Vec2 northeast = navtools::RotateHullToNorthEast(hull_x[i], hull_y[i]);
-        polygon[i] = wxPoint(ship.x + static_cast<int>(std::lround(northeast.x * kHull)),
-                             ship.y - static_cast<int>(std::lround(northeast.y * kHull)));
+        grow(layout.ship.x + northeast.x, layout.ship.y + northeast.y);
+    }
+    const int pen_w = std::max(1, std::min(rect.width, rect.height) / 14);
+    const double span_x = std::max(0.01, max_x - min_x);
+    const double span_y = std::max(0.01, max_y - min_y);
+    const double scale =
+        std::min((rect.width - 2.0 * pen_w) / span_x, (rect.height - 2.0 * pen_w) / span_y);
+    const double mid_x = (min_x + max_x) / 2.0;
+    const double mid_y = (min_y + max_y) / 2.0;
+    const double origin_x = rect.x + rect.width / 2.0;
+    const double origin_y = rect.y + rect.height / 2.0;
+    auto map = [&](double x, double y) {
+        return wxPoint(static_cast<int>(std::lround(origin_x + (x - mid_x) * scale)),
+                       static_cast<int>(std::lround(origin_y - (y - mid_y) * scale)));
+    };
+
+    const wxDCClipper clip(dc, rect);
+    dc.SetPen(wxPen(ink, pen_w));
+    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    for (const navtools::CrosshairTick& tick : ticks) {
+        dc.DrawLine(map(tick.from.x, tick.from.y), map(tick.to.x, tick.to.y));
+    }
+    wxPoint polygon[navtools::kShipHullCount];
+    for (int i = 0; i < navtools::kShipHullCount; ++i) {
+        const navtools::Vec2 northeast = navtools::RotateHullToNorthEast(hull_x[i], hull_y[i]);
+        polygon[i] = map(layout.ship.x + northeast.x, layout.ship.y + northeast.y);
     }
     dc.DrawPolygon(navtools::kShipHullCount, polygon);
-    dc.SelectObject(wxNullBitmap);
-    return bitmap;
 }
+
+}  // namespace
+
+// wxToggleButton no wxMSW desenha o bitmap pelo BCM_SETIMAGELIST. Um bitmap
+// de 24 bits leva o fundo opaco por cima do botão azul, e a imagem de 40 px
+// aplicada depois do Fit invade a borda de cima. Este controle pinta o chrome
+// nativo e o traço direto no miolo, com margem nas quatro bordas.
+class ShipCentreButton : public wxControl {
+public:
+    ShipCentreButton(wxWindow* parent, const wxString& label, bool centred_glyph)
+        : wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxWANTS_CHARS | wxFULL_REPAINT_ON_RESIZE),
+          m_centred_glyph(centred_glyph) {
+        SetLabel(label);
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        Bind(wxEVT_PAINT, &ShipCentreButton::OnPaint, this);
+        Bind(wxEVT_ERASE_BACKGROUND, [](wxEraseEvent&) {});
+        Bind(wxEVT_LEFT_DOWN, &ShipCentreButton::OnLeftDown, this);
+        Bind(wxEVT_LEFT_DCLICK, &ShipCentreButton::OnLeftDown, this);
+        Bind(wxEVT_LEFT_UP, &ShipCentreButton::OnLeftUp, this);
+        Bind(wxEVT_ENTER_WINDOW, &ShipCentreButton::OnEnter, this);
+        Bind(wxEVT_LEAVE_WINDOW, &ShipCentreButton::OnLeave, this);
+        Bind(wxEVT_KEY_DOWN, &ShipCentreButton::OnKeyDown, this);
+        Bind(wxEVT_SET_FOCUS, &ShipCentreButton::OnFocus, this);
+        Bind(wxEVT_KILL_FOCUS, &ShipCentreButton::OnFocus, this);
+    }
+
+    bool IsSelected() const { return m_selected; }
+
+    void SetValue(bool selected) {
+        m_selected = selected;
+        wxFont font = GetFont();
+        font.SetWeight(selected ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
+        SetFont(font);
+        Refresh();
+    }
+
+    bool AcceptsFocus() const override { return IsEnabled(); }
+
+private:
+    static int Luma(const wxColour& colour) {
+        return (colour.Red() * 30 + colour.Green() * 59 + colour.Blue() * 11) / 100;
+    }
+
+    void PaintFace(wxDC& dc, const wxRect& rect, bool pressed) {
+        const wxColour face = GetBackgroundColour().IsOk() ? GetBackgroundColour() : wxColour(240, 240, 240);
+        int flags = 0;
+        if (!IsEnabled()) {
+            flags |= wxCONTROL_DISABLED;
+        } else if (pressed) {
+            flags |= wxCONTROL_PRESSED;
+        } else if (m_hover) {
+            flags |= wxCONTROL_CURRENT;
+        }
+        // Noite: o renderer do sistema continua claro. O esquema escuro do
+        // OpenCPN fica no fundo do diálogo; o selecionado ganha um azul contido.
+        if (Luma(face) < 90) {
+            wxColour fill = face;
+            if (pressed) {
+                fill = wxColour(std::min(255, face.Red() + 24), std::min(255, face.Green() + 52),
+                                std::min(255, face.Blue() + 96));
+            } else if (m_hover && IsEnabled()) {
+                fill = wxColour(std::min(255, face.Red() + 14), std::min(255, face.Green() + 14),
+                                std::min(255, face.Blue() + 14));
+            }
+            dc.SetBrush(wxBrush(fill));
+            dc.SetPen(wxPen(GetForegroundColour()));
+            dc.DrawRectangle(rect);
+            return;
+        }
+        wxRendererNative::Get().DrawPushButton(this, dc, rect, flags);
+    }
+
+    void OnPaint(wxPaintEvent&) {
+        wxAutoBufferedPaintDC dc(this);
+        const wxRect rect = GetClientRect();
+        const wxColour parent = GetParent() ? GetParent()->GetBackgroundColour() : wxColour(240, 240, 240);
+        dc.SetBackground(wxBrush(parent.IsOk() ? parent : wxColour(240, 240, 240)));
+        dc.Clear();
+        const bool pressed = m_selected || m_armed;
+        PaintFace(dc, rect, pressed);
+
+        wxFont font = GetFont();
+        if (m_selected) {
+            font.SetWeight(wxFONTWEIGHT_BOLD);
+        }
+        dc.SetFont(font);
+        const wxString label = GetLabel();
+        const wxSize text = dc.GetTextExtent(label.empty() ? wxString(" ") : label);
+        const int margin = FromDIP(8);
+        const int gap = FromDIP(4);
+        const int icon_pref = FromDIP(36);
+        const ModeButtonLayout layout =
+            LayoutModeButton(rect.width, rect.height, text.x, text.y, margin, gap, icon_pref);
+
+        dc.SetTextForeground(IsEnabled() ? GetForegroundColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        dc.SetBackgroundMode(wxTRANSPARENT);
+        if (!label.empty()) {
+            dc.DrawText(label, layout.text_x, layout.text_y);
+        }
+        if (layout.icon_side > 4) {
+            DrawModeIcon(dc, wxRect(layout.icon_x, layout.icon_y, layout.icon_side, layout.icon_side), m_centred_glyph,
+                         dc.GetTextForeground());
+        }
+        if (HasFocus()) {
+            wxRect focus = rect;
+            focus.Deflate(FromDIP(3));
+            if (focus.width > 0 && focus.height > 0) {
+                wxRendererNative::Get().DrawFocusRect(this, dc, focus, 0);
+            }
+        }
+    }
+
+    wxSize DoGetBestSize() const override {
+        wxClientDC dc(const_cast<ShipCentreButton*>(this));
+        wxFont font = GetFont();
+        font.SetWeight(wxFONTWEIGHT_BOLD);
+        dc.SetFont(font);
+        const wxSize text = dc.GetTextExtent(GetLabel().empty() ? wxString(" ") : GetLabel());
+        const int margin = FromDIP(8);
+        const int gap = FromDIP(4);
+        const int icon = FromDIP(36);
+        const int group_w = std::max(icon, text.x);
+        return wxSize(group_w + 2 * margin, icon + gap + text.y + 2 * margin);
+    }
+
+    void FireToggle() {
+        wxCommandEvent event(wxEVT_TOGGLEBUTTON, GetId());
+        event.SetEventObject(this);
+        event.SetInt(1);
+        ProcessWindowEvent(event);
+    }
+
+    void OnLeftDown(wxMouseEvent&) {
+        if (!IsEnabled()) {
+            return;
+        }
+        m_armed = true;
+        if (!HasCapture()) {
+            CaptureMouse();
+        }
+        Refresh();
+    }
+
+    void OnLeftUp(wxMouseEvent& event) {
+        const bool fire = m_armed && IsEnabled() && GetClientRect().Contains(event.GetPosition());
+        m_armed = false;
+        if (HasCapture()) {
+            ReleaseMouse();
+        }
+        Refresh();
+        if (fire) {
+            FireToggle();
+        }
+    }
+
+    void OnEnter(wxMouseEvent&) {
+        m_hover = true;
+        Refresh();
+    }
+
+    void OnLeave(wxMouseEvent&) {
+        m_hover = false;
+        Refresh();
+    }
+
+    void OnKeyDown(wxKeyEvent& event) {
+        const int key = event.GetKeyCode();
+        if (key == WXK_SPACE || key == WXK_RETURN || key == WXK_NUMPAD_ENTER) {
+            FireToggle();
+            return;
+        }
+        event.Skip();
+    }
+
+    void OnFocus(wxFocusEvent& event) {
+        Refresh();
+        event.Skip();
+    }
+
+    bool m_centred_glyph = false;
+    bool m_selected = false;
+    bool m_armed = false;
+    bool m_hover = false;
+};
+
+namespace {
 
 char LocaleSeparator() {
     const wxString info = wxLocale::GetInfo(wxLOCALE_DECIMAL_POINT, wxLOCALE_CAT_NUMBER);
@@ -398,11 +606,11 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
 
     auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
-    m_cent = new wxToggleButton(body, wxID_ANY, U8("CENT"));
+    m_cent = new ShipCentreButton(body, U8("CENT"), true);
     m_cent->SetToolTip(U8(
         "Centred (CENT). Fixa a linha e o círculo no próprio navio e acompanha o movimento. "
         "Arrastar para mover a linha, a circunferência ou o centro passa para Off centred."));
-    m_offcent = new wxToggleButton(body, wxID_ANY, U8("OFF CENT"));
+    m_offcent = new ShipCentreButton(body, U8("OFF CENT"), false);
     m_offcent->SetValue(true);
     m_offcent->SetToolTip(U8(
         "Off centred (OFF CENT). A linha e o círculo ficam livres na carta e não seguem o navio."));
@@ -468,8 +676,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 
     body->SetSizer(sizer);
     root->Add(body, 1, wxEXPAND | wxALL, 8);
-    SetSizerAndFit(root);
-    SetMinSize(GetSize());
+    SetSizer(root);
 
     m_together->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnKeepTogetherToggle, this);
     m_snap->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnSnapToggle, this);
@@ -487,6 +694,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     UpdateReadouts();
     SetShipCentreMode(false);
     RestyleShipCentreButtons();
+    Fit();
+    SetMinSize(GetSize());
 }
 
 void NavToolsPanel::AllowDestroy() { m_allow_destroy = true; }
@@ -602,28 +811,17 @@ void NavToolsPanel::SetShipCentreMode(bool centred) {
     if (m_offcent) {
         m_offcent->SetValue(!centred);
     }
-    wxFont regular = GetFont();
-    wxFont bold = regular;
-    bold.SetWeight(wxFONTWEIGHT_BOLD);
-    if (m_cent) {
-        m_cent->SetFont(centred ? bold : regular);
-    }
-    if (m_offcent) {
-        m_offcent->SetFont(centred ? regular : bold);
-    }
     m_updating = false;
 }
 
 void NavToolsPanel::RestyleShipCentreButtons() {
-    const wxColour ink = GetForegroundColour();
-    const wxColour face = GetBackgroundColour();
     if (m_cent) {
-        m_cent->SetBitmap(ShipCentreBitmap(true, ink, face), wxTOP);
         m_cent->SetLabel(U8("CENT"));
+        m_cent->Refresh();
     }
     if (m_offcent) {
-        m_offcent->SetBitmap(ShipCentreBitmap(false, ink, face), wxTOP);
         m_offcent->SetLabel(U8("OFF CENT"));
+        m_offcent->Refresh();
     }
 }
 

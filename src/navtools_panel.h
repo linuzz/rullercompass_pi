@@ -5,7 +5,7 @@
 class wxButton;
 class wxCheckBox;
 class wxStaticText;
-class wxToggleButton;
+class ShipCentreButton;
 class DecimalSpin;
 
 struct NavToolsState {
@@ -72,8 +72,8 @@ private:
     wxCheckBox* m_snap = nullptr;
     wxCheckBox* m_adjust = nullptr;
     wxCheckBox* m_chart_lock = nullptr;
-    wxToggleButton* m_cent = nullptr;
-    wxToggleButton* m_offcent = nullptr;
+    ShipCentreButton* m_cent = nullptr;
+    ShipCentreButton* m_offcent = nullptr;
     DecimalSpin* m_bearing = nullptr;
     DecimalSpin* m_radius = nullptr;
     wxStaticText* m_bearing_readout = nullptr;
