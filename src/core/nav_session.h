@@ -6,11 +6,13 @@
 // quando um acompanha o outro.
 
 #include "nav_geometry.h"
+#include "pencil_mark.h"
 
 #include <cmath>
 #include <cstddef>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace navtools {
 
@@ -30,13 +32,17 @@ struct ToolSession {
     int panel_x = -1;
     int panel_y = -1;
     bool panel_open = false;
+    // Marcações gravadas. Não seguem o navio e não são arrastáveis.
+    // Some da carta com o diálogo (panel_open) e volta com a visibilidade de cada uma.
+    std::vector<PencilMark> pencil_marks;
+    int pencil_seq = 1;
 };
 
 // As chaves gravadas em /PlugIns/navtools_pi no wxFileConfig do OpenCPN.
 inline constexpr const char* kPluginConfigKeys[] = {
     "RulerEnabled", "RulerBearing", "RulerLat",     "RulerLon",    "RulerPlaced", "CompassEnabled", "CompassRadiusNm",
     "CompassLat",   "CompassLon",   "CompassPlaced", "PanelX",     "PanelY",      "PanelOpen",      "KeepTogether",
-    "SnapEnabled",  "AdjustOnDrag",
+    "SnapEnabled",  "AdjustOnDrag", "PencilMarks",
 };
 
 using ConfigValues = std::map<std::string, std::string>;
@@ -119,8 +125,22 @@ bool ShowToolsCentered(ToolSession& tools, LatLon chart_center);
 
 // O usuário fechou o diálogo ou soltou o botão da barra. A linha e o círculo
 // somem da carta. As âncoras, a marcação, o raio, o acoplamento, o snap, o
-// ajuste e a posição da janela ficam. panel_open fica false.
+// ajuste e a posição da janela ficam. panel_open fica false. As marcações
+// gravadas também somem da carta, porque o desenho exige panel_open, e a
+// visibilidade de cada uma não muda.
 void HideToolsForClosedDialog(ToolSession& tools);
+
+// Grava a marcação viva. false se nem a EBL nem o VRM estão ligados e
+// colocados: a sessão não muda. O nome nasce "ERBL N". As ferramentas vivas
+// ficam onde estão, para a marcação seguinte.
+bool SavePencilMark(ToolSession& tools, double created_unix);
+bool SetPencilVisible(ToolSession& tools, const std::string& id, bool visible);
+bool RenamePencilMark(ToolSession& tools, const std::string& id, const std::string& name);
+bool DeletePencilMark(ToolSession& tools, const std::string& id);
+void DeleteAllPencilMarks(ToolSession& tools);
+
+// Vazio com o diálogo fechado. Com ele aberto, só as marcações visíveis.
+std::vector<PencilMark> PencilMarksOnChart(const ToolSession& tools);
 
 // Modo da carta em relação ao próprio navio. Não entra no wxFileConfig:
 // abrir o diálogo começa sempre em Off centred.

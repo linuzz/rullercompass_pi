@@ -12,8 +12,8 @@ msgstr "NavTools"
 msgid "Parallel ruler (EBL) and nautical dividers (VRM)"
 msgstr "Régua paralela (EBL) e compasso náutico (VRM)"
 
-msgid "Draws on the chart a parallel ruler (EBL) on the chosen true bearing and nautical dividers (VRM) with a geodesic radius in nautical miles.\n\nThere is one ruler (EBL) and one pair of dividers (VRM) at a time. Both can be dragged and keep the anchor in latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler (EBL) passing through the center of the dividers (VRM); the line can snap to the tangent and the center, or the click can be locked to the chart. Dragging moves the line, the circumference, and the cross; Alt, or the adjust control in the panel, rotates the bearing and changes the radius. The ruler (EBL)'s direction is the bearing on the Mercator chart, stable under zoom. Numeric fields accept a point or a comma, typed or pasted, without selecting the text. The chart context menu has Center ERBL here, which places the ruler (EBL) and the dividers (VRM) at the right-click point even when they are not kept together, switches from CENT to OFF CENT, and opens the window there instead of at the center of the view. Opening the window from the toolbar shows the ruler (EBL) and the dividers (VRM) at the center of the visible chart. Closing the window, or releasing the toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves them free. Dragging to move releases CENT. The window always opens in OFF CENT.\n\n"
-msgstr "Desenha sobre a carta uma régua paralela (EBL) na marcação verdadeira escolhida e um compasso náutico (VRM) com raio geodésico em milhas náuticas.\n\nHá uma régua (EBL) e um compasso (VRM) por vez. Os dois são arrastáveis e guardam a âncora em latitude e longitude, então acompanham o pan e o zoom. É possível mantê-los juntos, com a régua (EBL) passando pelo centro do compasso (VRM), grudar a linha na tangente e no centro, ou travar o clique na carta. Arrastar move a linha, a circunferência e a cruz; Alt, ou o ajuste no painel, gira a marcação e muda o raio. A direção da régua (EBL) é a marcação na Mercator, estável no zoom. Os campos numéricos aceitam ponto ou vírgula digitados ou colados, sem selecionar o texto. O menu de contexto da carta tem Centralizar ERBL aqui, que põe a régua (EBL) e o compasso (VRM) no ponto do clique direito mesmo quando não estão juntos, passa de CENT para OFF CENT e abre a janela nesse ponto, em vez do centro da vista. Abrir a janela pelo botão da barra mostra a régua (EBL) e o compasso (VRM) no centro da carta visível. Fechar a janela, ou soltar o botão da barra, esconde os dois e devolve o clique à carta. CENT fixa os dois no próprio navio; OFF CENT deixa-os livres. Arrastar para mover solta o CENT. A janela abre sempre em OFF CENT.\n\n"
+msgid "Draws on the chart a parallel ruler (EBL) on the chosen true bearing and nautical dividers (VRM) with a geodesic radius in nautical miles.\n\nThere is one ruler (EBL) and one pair of dividers (VRM) at a time. Both can be dragged and keep the anchor in latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler (EBL) passing through the center of the dividers (VRM); the line can snap to the tangent and the center, or the click can be locked to the chart. Dragging moves the line, the circumference, and the cross; Alt, or the adjust control in the panel, rotates the bearing and changes the radius. The ruler (EBL)'s direction is the bearing on the Mercator chart, stable under zoom. Numeric fields accept a point or a comma, typed or pasted, without selecting the text. The chart context menu has Center ERBL here, which places the ruler (EBL) and the dividers (VRM) at the right-click point even when they are not kept together, switches from CENT to OFF CENT, and opens the window there instead of at the center of the view. Opening the window from the toolbar shows the ruler (EBL) and the dividers (VRM) at the center of the visible chart. Closing the window, or releasing the toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves them free. Dragging to move releases CENT. The window always opens in OFF CENT. Saving the current ERBL leaves a pencil-gray marking fixed in latitude and longitude; it hides when the window closes and comes back when the window opens.\n\n"
+msgstr "Desenha sobre a carta uma régua paralela (EBL) na marcação verdadeira escolhida e um compasso náutico (VRM) com raio geodésico em milhas náuticas.\n\nHá uma régua (EBL) e um compasso (VRM) por vez. Os dois são arrastáveis e guardam a âncora em latitude e longitude, então acompanham o pan e o zoom. É possível mantê-los juntos, com a régua (EBL) passando pelo centro do compasso (VRM), grudar a linha na tangente e no centro, ou travar o clique na carta. Arrastar move a linha, a circunferência e a cruz; Alt, ou o ajuste no painel, gira a marcação e muda o raio. A direção da régua (EBL) é a marcação na Mercator, estável no zoom. Os campos numéricos aceitam ponto ou vírgula digitados ou colados, sem selecionar o texto. O menu de contexto da carta tem Centralizar ERBL aqui, que põe a régua (EBL) e o compasso (VRM) no ponto do clique direito mesmo quando não estão juntos, passa de CENT para OFF CENT e abre a janela nesse ponto, em vez do centro da vista. Abrir a janela pelo botão da barra mostra a régua (EBL) e o compasso (VRM) no centro da carta visível. Fechar a janela, ou soltar o botão da barra, esconde os dois e devolve o clique à carta. CENT fixa os dois no próprio navio; OFF CENT deixa-os livres. Arrastar para mover solta o CENT. A janela abre sempre em OFF CENT. Gravar o ERBL atual deixa uma marcação em cinza claro fixa em latitude e longitude; ela some quando a janela fecha e volta quando a janela abre.\n\n"
 
 msgid "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12."
 msgstr "Versão %s. API do OpenCPN 1.18. No Windows, a DLL é Win32 para o OpenCPN oficial 5.12."
@@ -92,3 +92,51 @@ msgstr "Milhas náuticas. Aceita decimais, por exemplo 0.50 ou 2.50. Dá para di
 
 msgid "Places the dividers (VRM) at the center of the visible chart and turns them on. With the two kept together, it centers the ruler (EBL) as well."
 msgstr "Coloca o compasso (VRM) no centro da carta visível e o liga. Com os dois juntos, centraliza a régua (EBL) também."
+
+msgid "Save marking"
+msgstr "Gravar marcação"
+
+msgid "Saves the current ERBL on the chart in pencil gray and leaves the live tools free."
+msgstr "Grava o ERBL atual na carta em cinza claro e deixa as ferramentas vivas livres."
+
+msgid "Show markings"
+msgstr "Mostrar marcações"
+
+msgid "Hide markings"
+msgstr "Ocultar marcações"
+
+msgid "Saved markings"
+msgstr "Marcações gravadas"
+
+msgid "Time is UTC."
+msgstr "O horário é UTC."
+
+msgid "No saved markings"
+msgstr "Nenhuma marcação gravada"
+
+msgid "Show or hide this marking."
+msgstr "Mostra ou oculta esta marcação."
+
+msgid "Center chart"
+msgstr "Centralizar carta"
+
+msgid "Centers the chart on this saved marking."
+msgstr "Centraliza a carta nesta marcação gravada."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Name or note"
+msgstr "Nome ou observação"
+
+msgid "Delete"
+msgstr "Apagar"
+
+msgid "Deletes this saved marking."
+msgstr "Apaga esta marcação gravada."
+
+msgid "Delete all"
+msgstr "Apagar todas"
+
+msgid "Deletes every saved marking."
+msgstr "Apaga todas as marcações gravadas."

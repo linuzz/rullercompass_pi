@@ -298,4 +298,70 @@ void DrawOverlayGL(const OverlayModel& model, ChartScheme scheme, const wxFont& 
     }
 }
 
+namespace {
+
+PencilScheme PencilSchemeFor(ChartScheme scheme) {
+    switch (scheme) {
+        case ChartScheme::Night:
+            return PencilScheme::Night;
+        case ChartScheme::Dusk:
+            return PencilScheme::Dusk;
+        case ChartScheme::Day:
+        default:
+            return PencilScheme::Day;
+    }
+}
+
+wxColour RgbColour(PencilRgb color) { return wxColour(color.r, color.g, color.b); }
+
+Palette PaletteFromPencil(const PencilPalette& pencil) {
+    const wxColour ink = RgbColour(pencil.ink);
+    return {ink, ink, RgbColour(pencil.text), RgbColour(pencil.label_bg), RgbColour(pencil.halo)};
+}
+
+void DrawPieces(wxDC& dc, const std::vector<ScreenPolyline>& pieces, const wxColour& color, const wxColour& halo) {
+    for (const ScreenPolyline& part : pieces) {
+        for (size_t i = 1; i < part.points.size(); ++i) {
+            DrawSegment(dc, part.points[i - 1], part.points[i], color, halo);
+        }
+    }
+}
+
+}  // namespace
+
+void DrawPencilDC(wxDC& dc, const PencilDraw& draw, ChartScheme scheme, const wxFont& font) {
+    if (draw.empty()) {
+        return;
+    }
+    const Palette colors = PaletteFromPencil(PencilPaletteFor(PencilSchemeFor(scheme)));
+    DrawPieces(dc, draw.solid, colors.ruler, colors.halo);
+    DrawPieces(dc, draw.dashed, colors.ruler, colors.halo);
+    for (const PencilDrawLabel& label : draw.labels) {
+        DrawLabel(dc, wxString::FromUTF8(label.text.c_str()), static_cast<int>(std::lround(label.px.x)),
+                  static_cast<int>(std::lround(label.px.y)), font, colors);
+    }
+}
+
+void DrawPencilGL(const PencilDraw& draw, ChartScheme scheme, const wxFont& font, int width, int height) {
+    if (draw.empty() || width <= 0 || height <= 0) {
+        return;
+    }
+    const Palette colors = PaletteFromPencil(PencilPaletteFor(PencilSchemeFor(scheme)));
+    GlRestore restore(width, height);
+    auto stroke = [&](const std::vector<ScreenPolyline>& pieces) {
+        for (const ScreenPolyline& part : pieces) {
+            for (size_t i = 1; i < part.points.size(); ++i) {
+                GlSegment(part.points[i - 1], part.points[i], colors.halo, 3.f);
+            }
+            GlPolyline(part, colors.ruler, 1.6f);
+        }
+    };
+    stroke(draw.solid);
+    stroke(draw.dashed);
+    for (const PencilDrawLabel& label : draw.labels) {
+        DrawGlLabel(wxString::FromUTF8(label.text.c_str()), static_cast<int>(std::lround(label.px.x)),
+                    static_cast<int>(std::lround(label.px.y)), font, colors);
+    }
+}
+
 }  // namespace navtools

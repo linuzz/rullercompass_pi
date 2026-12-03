@@ -1,12 +1,25 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include <wx/frame.h>
 
 class wxButton;
 class wxCheckBox;
+class wxPanel;
+class wxScrolledWindow;
 class wxStaticText;
+class wxBoxSizer;
 class ShipCentreButton;
 class DecimalSpin;
+
+struct PencilListEntry {
+    std::string id;
+    std::string name;
+    std::string summary;
+    bool visible = true;
+};
 
 struct NavToolsState {
     bool ruler_enabled = false;
@@ -33,6 +46,12 @@ public:
     virtual void OnChartLock(bool checked) = 0;
     virtual void OnShipCentreMode(bool centred) = 0;
     virtual void OnPanelClosed() = 0;
+    virtual void OnSavePencilMark() = 0;
+    virtual void OnPencilVisible(const std::string& id, bool visible) = 0;
+    virtual void OnPencilCenterChart(const std::string& id) = 0;
+    virtual void OnPencilRename(const std::string& id, const std::string& name) = 0;
+    virtual void OnPencilDelete(const std::string& id) = 0;
+    virtual void OnPencilDeleteAll() = 0;
 };
 
 class NavToolsPanel : public wxFrame {
@@ -46,6 +65,7 @@ public:
     void SetChartLock(bool checked);
     void SetShipCentreMode(bool centred);
     void RestyleShipCentreButtons();
+    void SetPencilMarks(const std::vector<PencilListEntry>& entries);
 
 private:
     void UpdateReadouts();
@@ -62,6 +82,16 @@ private:
     void OnClose(wxCloseEvent& event);
     void PublishBearing();
     void PublishRadius();
+    void OnSaveMark(wxCommandEvent& event);
+    void OnToggleMarks(wxCommandEvent& event);
+    void OnPencilShow(wxCommandEvent& event);
+    void OnPencilCenter(wxCommandEvent& event);
+    void OnPencilEdit(wxCommandEvent& event);
+    void OnPencilDelete(wxCommandEvent& event);
+    void OnPencilDeleteAll(wxCommandEvent& event);
+    void RebuildPencilList();
+    void ApplyPencilList(const std::vector<PencilListEntry>& entries);
+    const std::string* PencilIdOf(wxWindow* window) const;
 
     NavToolsHost* m_host = nullptr;
     bool m_updating = false;
@@ -80,4 +110,15 @@ private:
     wxStaticText* m_radius_readout = nullptr;
     wxButton* m_ruler_center = nullptr;
     wxButton* m_compass_center = nullptr;
+    wxButton* m_save_mark = nullptr;
+    wxButton* m_toggle_marks = nullptr;
+    wxPanel* m_marks_side = nullptr;
+    wxScrolledWindow* m_marks_scroll = nullptr;
+    wxBoxSizer* m_marks_rows = nullptr;
+    wxStaticText* m_marks_empty = nullptr;
+    wxButton* m_delete_all = nullptr;
+    bool m_marks_open = false;
+    int m_pencil_generation = 0;
+    std::vector<PencilListEntry> m_pencil_entries;
+    std::vector<std::string> m_row_ids;
 };
