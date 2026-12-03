@@ -41,7 +41,36 @@ if(NAVTOOLS_BUILD_TESTS)
 endif()
 
 if(NAVTOOLS_BUILD_PLUGIN)
-  if(WIN32)
+  if(ANDROID)
+    set(NAVTOOLS_ANDROID_COMMON "" CACHE PATH
+        "Raiz do OCPNAndroidCommon, com wxQt estático e libgorp.so da API 1.18")
+    if(NAVTOOLS_ANDROID_COMMON STREQUAL "")
+      message(FATAL_ERROR
+        "O build Android pede -DNAVTOOLS_ANDROID_COMMON=<diretório do OCPNAndroidCommon>.")
+    endif()
+    set(_android_root "${NAVTOOLS_ANDROID_COMMON}")
+    if(EXISTS "${_android_root}/OCPNAndroidCommon-master/wxWidgets/include/wx/wx.h")
+      set(_android_root "${_android_root}/OCPNAndroidCommon-master")
+    endif()
+    if(NOT EXISTS "${_android_root}/wxWidgets/include/wx/wx.h")
+      message(FATAL_ERROR "wx/wx.h não está em ${_android_root}/wxWidgets/include")
+    endif()
+    file(GLOB _wx_setup_dirs "${_android_root}/wxWidgets/libarm64/wx/include/arm-linux-*-static-*")
+    if(NOT _wx_setup_dirs)
+      message(FATAL_ERROR "setup.h do wxQt estático arm64 não encontrado em ${_android_root}")
+    endif()
+    list(GET _wx_setup_dirs 0 _wx_setup_dir)
+    set(_qt_base "${_android_root}/qt5/build_arm64_O3/qtbase")
+    set(_libgorp "${_android_root}/opencpn/API-118/libarm64/libgorp.so")
+    if(NOT EXISTS "${_libgorp}")
+      message(FATAL_ERROR "libgorp.so arm64 da API 1.18 não está em ${_libgorp}")
+    endif()
+    foreach(_qt_lib Qt5Core Qt5OpenGL Qt5Widgets Qt5Gui Qt5AndroidExtras)
+      if(NOT EXISTS "${_qt_base}/lib/lib${_qt_lib}.so")
+        message(FATAL_ERROR "Falta ${_qt_base}/lib/lib${_qt_lib}.so")
+      endif()
+    endforeach()
+  elseif(WIN32)
     set(wxWidgets_USE_UNICODE ON)
     set(wxWidgets_USE_STATIC OFF)
     set(wxWidgets_USE_UNIVERSAL OFF)
@@ -50,9 +79,11 @@ if(NAVTOOLS_BUILD_PLUGIN)
     endif()
   endif()
 
-  find_package(wxWidgets REQUIRED COMPONENTS core base)
-  include(${wxWidgets_USE_FILE})
-  find_package(OpenGL REQUIRED)
+  if(NOT ANDROID)
+    find_package(wxWidgets REQUIRED COMPONENTS core base)
+    include(${wxWidgets_USE_FILE})
+    find_package(OpenGL REQUIRED)
+  endif()
 
   set(NAVTOOLS_PLUGIN_SOURCES
       src/navtools_pi.cpp
@@ -67,8 +98,42 @@ if(NAVTOOLS_BUILD_PLUGIN)
                              "${CMAKE_CURRENT_SOURCE_DIR}/src"
                              "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
                              "${CMAKE_CURRENT_SOURCE_DIR}/libs/opencpn-api")
-  target_link_libraries(navtools_pi PRIVATE navtools_core ${wxWidgets_LIBRARIES} OpenGL::GL)
-  target_compile_definitions(navtools_pi PRIVATE NAVTOOLS_VERSION="${PROJECT_VERSION}")
+  if(ANDROID)
+    target_include_directories(navtools_pi BEFORE PRIVATE
+                               "${_wx_setup_dir}"
+                               "${_android_root}/wxWidgets/include"
+                               "${_qt_base}/include"
+                               "${_qt_base}/include/QtCore"
+                               "${_qt_base}/include/QtGui"
+                               "${_qt_base}/include/QtWidgets"
+                               "${_qt_base}/include/QtOpenGL"
+                               "${_qt_base}/include/QtAndroidExtras")
+    target_link_libraries(navtools_pi PRIVATE
+                          navtools_core
+                          "${_libgorp}"
+                          "${_qt_base}/lib/libQt5Core.so"
+                          "${_qt_base}/lib/libQt5OpenGL.so"
+                          "${_qt_base}/lib/libQt5Widgets.so"
+                          "${_qt_base}/lib/libQt5Gui.so"
+                          "${_qt_base}/lib/libQt5AndroidExtras.so"
+                          GLESv2
+                          EGL
+                          log
+                          z)
+    target_compile_definitions(navtools_pi PRIVATE
+                               NAVTOOLS_VERSION="${PROJECT_VERSION}"
+                               __WXQT__
+                               __OCPN__ANDROID__
+                               ocpnUSE_GLES
+                               ocpnUSE_GL
+                               USE_ANDROID_GLES2
+                               USE_GLSL
+                               QT_WIDGETS_LINUX
+                               QT_NO_KEYWORDS)
+  else()
+    target_link_libraries(navtools_pi PRIVATE navtools_core ${wxWidgets_LIBRARIES} OpenGL::GL)
+    target_compile_definitions(navtools_pi PRIVATE NAVTOOLS_VERSION="${PROJECT_VERSION}")
+  endif()
 
   if(MSVC)
     target_compile_options(navtools_pi PRIVATE /utf-8 /W3 /EHsc)
@@ -82,6 +147,18 @@ if(NAVTOOLS_BUILD_PLUGIN)
                           PREFIX ""
                           OUTPUT_NAME "navtools_pi"
                           SUFFIX ".dll")
+  elseif(ANDROID)
+    target_compile_options(navtools_pi PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    # libgorp.so exporta a API 1.18 e o wxQt que foi ligado estático nele.
+    # Página de 16 KiB: o OpenCPN 5.14 no Android recente carrega o .so assim.
+    target_link_options(navtools_pi PRIVATE
+                        "LINKER:-z,max-page-size=16384"
+                        "LINKER:-z,common-page-size=16384")
+    set_target_properties(navtools_pi PROPERTIES
+                          PREFIX "lib"
+                          OUTPUT_NAME "navtools_pi"
+                          NO_SONAME ON
+                          SKIP_BUILD_RPATH ON)
   else()
     target_compile_options(navtools_pi PRIVATE -Wall -Wextra -Wno-unused-parameter)
     # GetCanvasPixLL, GetDoubleCanvasPixLL, os construtores de opencpn_plugin_* e o restante da API
@@ -165,6 +242,13 @@ if(NAVTOOLS_BUILD_PLUGIN)
       VERBATIM)
     add_dependencies(package_plugin navtools_translations)
   else()
+    if(ANDROID)
+      # O OpenCPN Android arm64 compara estes três campos. target-version 16
+      # é o valor que o app grava, não a API do NDK (o toolchain é API 21).
+      set(NAVTOOLS_TARGET "android-arm64")
+      set(NAVTOOLS_TARGET_VERSION "16")
+      set(NAVTOOLS_TARGET_ARCH "arm64")
+    else()
     # O OpenCPN 5.12 no Ubuntu 24.04 grava PKG_TARGET como ubuntu-${ARCH}
     # (ubuntu-x86_64). O infixo -wx32 só entra no Ubuntu 22.04. O Flatpak
     # oficial do Flathub usa flatpak-x86_64 e a runtime-version do manifesto
@@ -178,6 +262,7 @@ if(NAVTOOLS_BUILD_PLUGIN)
         "Arquitetura do alvo Linux")
     if(NAVTOOLS_TARGET STREQUAL "" OR NAVTOOLS_TARGET_VERSION STREQUAL "" OR NAVTOOLS_TARGET_ARCH STREQUAL "")
       message(FATAL_ERROR "NAVTOOLS_TARGET, NAVTOOLS_TARGET_VERSION e NAVTOOLS_TARGET_ARCH não podem ser vazios.")
+    endif()
     endif()
     set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
     set(NAVTOOLS_TARBALL_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest/${NAVTOOLS_PKG_NAME}.tar.gz")

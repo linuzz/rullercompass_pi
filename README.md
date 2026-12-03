@@ -7,8 +7,8 @@ por vez.
 O alvo de uso a bordo no Windows é o **Win32** do instalador oficial do
 OpenCPN 5.12.4 (`C:\Program Files (x86)\OpenCPN\`, wxWidgets 3.2.8,
 `wxmsw32u_core_vc14x.dll`). A API de plugin é a 1.18. No Linux o mesmo
-código gera os tarballs que o Plugin Manager importa: Ubuntu 24.04 nativo
-e o Flatpak oficial.
+código gera os tarballs que o Plugin Manager importa: Ubuntu 24.04 nativo,
+o Flatpak oficial e o Android arm64 (tablet e celular).
 
 ## Download
 
@@ -21,9 +21,10 @@ Manager importa:
 - `navtools_pi.dll` e `navtools_pi-*_msvc-wx32-10-x86.tar.gz` — Windows Win32
 - `navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz` — Ubuntu 24.04
 - `navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz` — Flatpak
+- `navtools_pi-*_android-arm64-16-arm64.tar.gz` — Android arm64
 
 - **Latest Windows Win32 build** (tag `latest`): os binários mais recentes
-  da `main`, Windows e Linux. Cada push na `main`, e cada disparo manual do
+  da `main`, Windows, Linux e Android. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
 - Tags `v*` (por exemplo `v1.0.11`): a release com o nome da tag, com os
   binários daquela versão.
@@ -158,7 +159,7 @@ A marcação é **verdadeira**. O plugin não aplica declinação magnética.
 src/core/            geometria e acoplamento, sem wxWidgets nem OpenCPN
 tests/test_geometry.cpp
 src/navtools_pi.*    plugin, painel, mouse e configuração
-src/overlay_draw.*   desenho DC e OpenGL
+src/overlay_draw.*   desenho DC, OpenGL e OpenGL ES 2
 libs/opencpn-api/    ocpn_plugin.h oficial da API 1.18 e opencpn.lib Win32
 data/toolbar.svg
 data/toolbar_rollover.svg
@@ -265,11 +266,12 @@ O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
 DLL e o tarball, e publica os dois como artefato do Actions. Em push na
 `main`, em tags `v*` e no disparo manual, os mesmos arquivos vão para a aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases), junto com
-os tarballs Ubuntu e Flatpak: a tag `v*` vira uma release com esse nome, e
+os tarballs Ubuntu, Flatpak e Android: a tag `v*` vira uma release com esse nome, e
 a `main` (ou o disparo manual) atualiza a release contínua **Latest Windows
 Win32 build** (tag `latest`), sobrescrevendo os assets. Em pull request a
 release não é alterada. O mesmo workflow compila o `.so`, os testes e o
-tarball Ubuntu no 24.04, e o tarball Flatpak dentro do OpenCPN do Flathub.
+tarball Ubuntu no 24.04, o tarball Flatpak dentro do OpenCPN do Flathub, e
+o tarball Android arm64 com o NDK.
 
 Um OpenCPN **64 bits** não carrega esta DLL. O instalador oficial 5.12.4
 para Windows é 32 bits, mesmo quando o Windows é 64 bits. O campo
@@ -333,6 +335,30 @@ Os dois tarballs levam `lib/opencpn/libnavtools_pi.so`, os três SVG da
 barra em `share/opencpn/plugins/navtools_pi/data/` e os catálogos
 `pt_BR` e `pt`.
 
+## Instalar no OpenCPN (Android)
+
+Tablet e celular arm64, OpenCPN 5.14. Baixe na aba
+[Releases](https://github.com/linuzz/rullercompass_pi/releases) o pacote
+`navtools_pi-1.0.11_android-arm64-16-arm64.tar.gz` e copie para o aparelho.
+
+1. Abra **Opções → Plugins → Importar plugin**.
+2. Escolha o tarball, ative **NavTools** e reinicie o OpenCPN se o botão
+   não aparecer.
+
+No OpenCPN 5.14 para Android, se os botões de importação não aparecerem,
+feche o OpenCPN e acrescente `CatalogExpert=1` em `opencpn.conf` (na seção
+`[Settings]`, ou na raiz do arquivo se essa seção não existir). Abra de
+novo e use **Opções → Plugins → Importar plugin**.
+
+O metadata declara alvo `android-arm64`, versão `16` e arquitetura
+`arm64`, em UTF-8. O pacote leva `lib/opencpn/libnavtools_pi.so`, os três
+SVG da barra e os catálogos `pt_BR` e `pt`.
+
+No painel, **Centralizar ERBL aqui** arma o próximo toque na carta: a
+régua (EBL) e o compasso (VRM) vão para esse ponto, como o menu de
+contexto no desktop. Em tela estreita, **Mostrar marcações** empilha a
+lista abaixo quando ela não cabe ao lado.
+
 ## Limitações
 
 - Terra esférica, com 1' de latitude = 1 NM. A diferença para o elipsoide
@@ -341,8 +367,10 @@ barra em `share/opencpn/plugins/navtools_pi/data/` e os catálogos
 - Perto dos polos e ao cruzar a antimeridiana o círculo é partido, para a
   projeção não riscar a carta de um lado ao outro.
 - Em tela dividida, o arraste usa a carta que está com o foco.
-- O desenho OpenGL usa o perfil de compatibilidade (funções `glBegin`),
-  que é o contexto com que o OpenCPN 5.8–5.12 chama o overlay.
+- No Windows e no Linux o desenho OpenGL usa o perfil de compatibilidade
+  (funções `glBegin`), o contexto com que o OpenCPN 5.8–5.12 chama o
+  overlay. No Android o mesmo overlay usa OpenGL ES 2 (shaders e
+  `glDrawArrays`).
 
 ## Licença
 

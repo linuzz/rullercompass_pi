@@ -3,6 +3,7 @@
 #include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
+#include "panel_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <wx/checkbox.h>
 #include <wx/clipbrd.h>
 #include <wx/control.h>
+#include <wx/display.h>
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
 #include <wx/panel.h>
@@ -27,6 +29,12 @@
 
 #include "navtools_i18n.h"
 
+// O wxQt 3.1.0 do OpenCPN Android não tem FromDIP. No wx 3.2 do desktop
+// o método continua o que o painel já usava.
+#if !wxCHECK_VERSION(3, 1, 1)
+#define FromDIP(value) (value)
+#endif
+
 namespace {
 
 wxString U8(const char* text) { return wxString::FromUTF8(text); }
@@ -37,6 +45,23 @@ std::string Utf8Of(const wxString& text) {
 }
 
 wxString FromUtf8(const std::string& text) { return wxString::FromUTF8(text.c_str()); }
+
+// wxQt no Android trata wxFRAME_TOOL_WINDOW como janela flutuante e pode
+// colocá-la fora da área útil. O desktop mantém a tool window.
+bool TouchLayout() {
+#if defined(__OCPN__ANDROID__) || defined(__WXQT__)
+    return true;
+#else
+    return false;
+#endif
+}
+
+long PanelStyle(wxWindow* parent) {
+    if (TouchLayout()) {
+        return wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER | (parent ? wxFRAME_FLOAT_ON_PARENT : 0);
+    }
+    return wxCAPTION | wxCLOSE_BOX | wxFRAME_TOOL_WINDOW | (parent ? wxFRAME_FLOAT_ON_PARENT : 0);
+}
 
 void DrawModeIcon(wxDC& dc, const wxRect& rect, bool centred, const wxColour& ink) {
     const navtools::ModeIconLayout layout =
@@ -552,15 +577,18 @@ private:
 };
 
 NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state)
-    : wxFrame(parent,
-              wxID_ANY,
-              _("Nautical tools"),
-              wxDefaultPosition,
-              wxDefaultSize,
-                      wxCAPTION | wxCLOSE_BOX | wxFRAME_TOOL_WINDOW | (parent ? wxFRAME_FLOAT_ON_PARENT : 0)),
+    : wxFrame(parent, wxID_ANY, _("Nautical tools"), wxDefaultPosition, wxDefaultSize, PanelStyle(parent)),
       m_host(host) {
     auto* root = new wxBoxSizer(wxHORIZONTAL);
-    auto* body = new wxPanel(this);
+    wxWindow* controls_parent = this;
+    if (TouchLayout()) {
+        m_controls_scroll = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
+        m_controls_scroll->SetScrollRate(0, FromDIP(16));
+        controls_parent = m_controls_scroll;
+        m_controls_host = m_controls_scroll;
+    }
+    auto* body = new wxPanel(controls_parent);
+    m_controls = body;
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
     m_together = new wxCheckBox(body, wxID_ANY, _("Keep ruler (EBL) and dividers (VRM) together"));
@@ -593,6 +621,13 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         "The click passes through the ruler (EBL) and the dividers (VRM) and selects the chart object. Hold Ctrl to lock only "
         "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
     sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
+
+    if (TouchLayout()) {
+        m_center_here = new wxButton(body, wxID_ANY, _("Center ERBL here"));
+        m_center_here->SetToolTip(
+            _("Tap the chart to place the ruler (EBL) and the dividers (VRM) at that point."));
+        sizer->Add(m_center_here, 0, wxBOTTOM, 8);
+    }
 
     auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
     m_cent = new ShipCentreButton(body, _("CENT"), true);
@@ -675,6 +710,13 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     sizer->Add(mark_row, 0, wxTOP, 10);
 
     body->SetSizer(sizer);
+    if (TouchLayout()) {
+        auto* scroll_sizer = new wxBoxSizer(wxVERTICAL);
+        scroll_sizer->Add(body, 0, wxEXPAND);
+        m_controls_scroll->SetSizer(scroll_sizer);
+    } else {
+        m_controls_host = body;
+    }
 
     m_marks_side = new wxPanel(this);
     auto* side = new wxBoxSizer(wxVERTICAL);
@@ -685,7 +727,11 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     side->Add(m_marks_empty, 0, wxLEFT | wxRIGHT | wxTOP, 8);
     m_marks_scroll = new wxScrolledWindow(m_marks_side, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
     m_marks_scroll->SetScrollRate(0, FromDIP(16));
-    m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
+    if (TouchLayout()) {
+        m_marks_scroll->SetMinSize(FromDIP(wxSize(260, 140)));
+    } else {
+        m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
+    }
     m_marks_rows = new wxBoxSizer(wxVERTICAL);
     m_marks_scroll->SetSizer(m_marks_rows);
     side->Add(m_marks_scroll, 1, wxEXPAND | wxALL, 4);
@@ -693,9 +739,13 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_delete_all->SetToolTip(_("Deletes every saved marking."));
     side->Add(m_delete_all, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     m_marks_side->SetSizer(side);
-    m_marks_side->SetMinSize(FromDIP(wxSize(320, 240)));
+    if (TouchLayout()) {
+        m_marks_side->SetMinSize(FromDIP(wxSize(280, 180)));
+    } else {
+        m_marks_side->SetMinSize(FromDIP(wxSize(320, 240)));
+    }
 
-    root->Add(body, 0, wxEXPAND | wxALL, 8);
+    root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
     root->Add(m_marks_side, 0, wxEXPAND | wxTOP | wxBOTTOM | wxRIGHT, 8);
     root->Show(m_marks_side, false);
     SetSizer(root);
@@ -712,6 +762,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_compass_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCompassCenter, this);
     m_save_mark->Bind(wxEVT_BUTTON, &NavToolsPanel::OnSaveMark, this);
     m_toggle_marks->Bind(wxEVT_BUTTON, &NavToolsPanel::OnToggleMarks, this);
+    if (m_center_here) {
+        m_center_here->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCenterHere, this);
+    }
     m_delete_all->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDeleteAll, this);
     m_bearing->SetOnChange([this] { PublishBearing(); });
     m_radius->SetOnChange([this] { PublishRadius(); });
@@ -720,7 +773,11 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     SetShipCentreMode(false);
     RestyleShipCentreButtons();
     Fit();
-    SetMinSize(GetSize());
+    if (TouchLayout()) {
+        KeepInsideWorkArea();
+    } else {
+        SetMinSize(GetSize());
+    }
 }
 
 void NavToolsPanel::AllowDestroy() { m_allow_destroy = true; }
@@ -903,14 +960,116 @@ void NavToolsPanel::OnSaveMark(wxCommandEvent&) {
 
 void NavToolsPanel::OnToggleMarks(wxCommandEvent&) {
     m_marks_open = !m_marks_open;
-    if (wxSizer* sizer = GetSizer()) {
-        sizer->Show(m_marks_side, m_marks_open);
+    if (!TouchLayout()) {
+        if (wxSizer* sizer = GetSizer()) {
+            sizer->Show(m_marks_side, m_marks_open);
+        }
+        if (m_toggle_marks) {
+            m_toggle_marks->SetLabel(m_marks_open ? _("Hide markings") : _("Show markings"));
+        }
+        Layout();
+        Fit();
+        return;
     }
     if (m_toggle_marks) {
         m_toggle_marks->SetLabel(m_marks_open ? _("Hide markings") : _("Show markings"));
     }
+    ApplyTouchMarksLayout();
+}
+
+void NavToolsPanel::OnCenterHere(wxCommandEvent&) {
+    if (!m_host || !m_center_here) {
+        return;
+    }
+    SetCenterTouchArmed(!m_center_touch_armed);
+    m_host->OnCenterErblTouch(m_center_touch_armed);
+}
+
+void NavToolsPanel::SetCenterTouchArmed(bool armed) {
+    m_center_touch_armed = armed;
+    if (!m_center_here) {
+        return;
+    }
+    m_center_here->SetLabel(armed ? _("Tap the chart") : _("Center ERBL here"));
+}
+
+wxRect NavToolsWorkArea(const wxWindow* window) {
+    int index = window ? wxDisplay::GetFromWindow(const_cast<wxWindow*>(window)) : wxNOT_FOUND;
+    if (index == wxNOT_FOUND) {
+        index = 0;
+    }
+    if (index < 0 || static_cast<unsigned int>(index) >= wxDisplay::GetCount()) {
+        return wxRect(0, 0, 800, 600);
+    }
+    return wxDisplay(index).GetClientArea();
+}
+
+void NavToolsPanel::KeepInsideWorkArea() {
+    if (!TouchLayout()) {
+        return;
+    }
+    const wxRect area = NavToolsWorkArea(this);
+    const int margin = FromDIP(8);
+    const int max_w = std::max(FromDIP(160), area.GetWidth() - margin * 2);
+    const int max_h = std::max(FromDIP(160), area.GetHeight() - margin * 2);
+    wxSize size = GetBestSize();
+    if (size.x < 1) {
+        size = GetSize();
+    }
+    if (size.x > max_w) {
+        size.x = max_w;
+    }
+    if (size.y > max_h) {
+        size.y = max_h;
+    }
+    SetSize(size);
+    SetMinSize(wxSize(std::min(size.x, max_w), std::min(FromDIP(180), max_h)));
+    wxPoint pos = GetPosition();
+    const int right_limit = std::max(area.GetLeft(), area.GetRight() - size.x);
+    const int bottom_limit = std::max(area.GetTop(), area.GetBottom() - size.y);
+    pos.x = std::clamp(pos.x, area.GetLeft(), right_limit);
+    pos.y = std::clamp(pos.y, area.GetTop(), bottom_limit);
+    SetPosition(pos);
+    if (m_controls_scroll) {
+        m_controls_scroll->FitInside();
+    }
+    Layout();
+}
+
+void NavToolsPanel::ApplyTouchMarksLayout() {
+    if (!m_controls_host || !m_marks_side) {
+        return;
+    }
+    const wxRect area = NavToolsWorkArea(this);
+    int body_width = m_controls ? m_controls->GetBestSize().GetWidth() : 0;
+    body_width += FromDIP(16);
+    const int side_width = m_marks_side->GetMinSize().GetWidth();
+    const int gap = FromDIP(24);
+    const bool below = m_marks_open && navtools::ChooseMarksPanePlacement(area.GetWidth(), body_width, side_width, gap) ==
+                                          navtools::MarksPanePlacement::Below;
+    const int orient = below ? wxVERTICAL : wxHORIZONTAL;
+    wxSizer* current = GetSizer();
+    auto* box = dynamic_cast<wxBoxSizer*>(current);
+    if (!box || box->GetOrientation() != orient) {
+        if (current) {
+            current->Detach(m_controls_host);
+            current->Detach(m_marks_side);
+        }
+        auto* root = new wxBoxSizer(orient);
+        if (below) {
+            root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
+            root->Add(m_marks_side, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        } else {
+            root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
+            root->Add(m_marks_side, 0, wxEXPAND | wxTOP | wxBOTTOM | wxRIGHT, 8);
+        }
+        SetSizer(root, true);
+        box = root;
+    }
+    box->Show(m_marks_side, m_marks_open);
     Layout();
     Fit();
+    KeepInsideWorkArea();
 }
 
 const std::string* NavToolsPanel::PencilIdOf(wxWindow* window) const {

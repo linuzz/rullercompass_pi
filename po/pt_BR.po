@@ -140,3 +140,9 @@ msgstr "Apagar todas"
 
 msgid "Deletes every saved marking."
 msgstr "Apaga todas as marcações gravadas."
+
+msgid "Tap the chart"
+msgstr "Toque na carta"
+
+msgid "Tap the chart to place the ruler (EBL) and the dividers (VRM) at that point."
+msgstr "Toque na carta para colocar a régua (EBL) e o compasso (VRM) nesse ponto."

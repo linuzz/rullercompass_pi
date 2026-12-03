@@ -2,6 +2,7 @@
 
 #include "erbl_icon.h"
 #include "overlay_draw.h"
+#include "panel_layout.h"
 
 #include <wx/app.h>
 #include <wx/file.h>
@@ -395,6 +396,28 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         CaptureChartRightClick(event);
     }
     PollChartLock();
+    // No Android o painel arma este toque no lugar do botão direito. O menu
+    // de contexto do desktop não passa por aqui: o flag só fica verdadeiro
+    // quando o botão do painel, ausente no desktop, é pressionado.
+    const navtools::TouchPlaceDecision touch =
+        navtools::DecideTouchPlace(m_center_touch_armed, DialogIsOpen(), event.LeftDown());
+    if (touch == navtools::TouchPlaceDecision::Place) {
+        const PlugIn_ViewPort* viewport = ViewportForEvent(event);
+        if (!viewport && m_vp_valid) {
+            viewport = &m_viewport;
+        }
+        if (viewport) {
+            double lat = 0;
+            double lon = 0;
+            GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport), wxPoint(event.GetX(), event.GetY()), &lat, &lon);
+            m_center_touch_armed = false;
+            if (m_panel) {
+                m_panel->SetCenterTouchArmed(false);
+            }
+            CenterErblAt({lat, lon});
+            return true;
+        }
+    }
     const navtools::PointerDecision closed = navtools::DecideDialogPointer(DialogIsOpen(), m_drag != navtools::DragTarget::None);
     if (closed.pass_to_chart) {
         if (closed.end_drag) {
@@ -759,6 +782,8 @@ void navtools_pi::OnPencilDelete(const std::string& id) {
     RefreshCanvases();
 }
 
+void navtools_pi::OnCenterErblTouch(bool armed) { m_center_touch_armed = armed; }
+
 void navtools_pi::OnPencilDeleteAll() {
     if (m_shutting_down) {
         return;
@@ -831,6 +856,7 @@ void navtools_pi::EnsurePanel() {
     } else if (wxWindow* canvas = Canvas()) {
         m_panel->SetPosition(canvas->ClientToScreen(wxPoint(28, 28)));
     }
+    m_panel->KeepInsideWorkArea();
 }
 
 // center_on_chart fica true só na abertura pelo botão da barra, que põe as
@@ -844,6 +870,8 @@ void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
     }
     ResetShipCentreMode();
     if (!show) {
+        m_center_touch_armed = false;
+        m_panel->SetCenterTouchArmed(false);
         const wxPoint position = m_panel->GetPosition();
         m_panel_x = position.x;
         m_panel_y = position.y;
@@ -876,12 +904,14 @@ void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
         m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
         m_panel->Show(true);
         m_panel->Raise();
+        m_panel->KeepInsideWorkArea();
     } else {
         m_center_on_next_view = false;
         m_panel_open = true;
         m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
         m_panel->Show(true);
         m_panel->Raise();
+        m_panel->KeepInsideWorkArea();
     }
     if (m_tool_id >= 0) {
         SetToolbarItemState(m_tool_id, show);
