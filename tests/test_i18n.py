@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -108,9 +109,13 @@ def main() -> int:
     require("NM" in translated("Radius (NM)"), "NM sumiu do rótulo do raio")
     require("°" in translated("True bearing (°)"), "° sumiu da marcação")
     require(translated("Nautical tools") == "Ferramentas náuticas", "título do diálogo")
-    require(translated("Center chart dividers here") == "Centralizar o compasso aqui", "menu de contexto")
-    require(translated("Parallel ruler") == "Régua paralela", "régua")
-    require(translated("Nautical dividers") == "Compasso náutico", "compasso")
+    require(translated("Center ERBL here") == "Centralizar ERBL aqui", "menu de contexto")
+    require(translated("Parallel ruler (EBL)") == "Régua paralela (EBL)", "régua")
+    require(translated("Nautical dividers (VRM)") == "Compasso náutico (VRM)", "compasso")
+    require(
+        translated("Keep ruler (EBL) and dividers (VRM) together") == "Manter régua (EBL) e compasso (VRM) juntos",
+        "acoplar",
+    )
     require(translated("Center") == "Centralizar", "botão centralizar")
     require("CENT" in one("Centred (CENT)."), "tooltip CENT")
     require("OFF CENT" in one("Off centred (OFF CENT)."), "tooltip OFF CENT")
@@ -124,21 +129,36 @@ def main() -> int:
     ), "a versão traduzida perdeu %s")
     long_pt = one("Draws on the chart")
     require("CENT" in long_pt and "OFF CENT" in long_pt, "descrição longa sem as siglas")
-    require("Centralizar o compasso aqui" in long_pt, "descrição longa sem o item de menu em português")
+    require("Centralizar ERBL aqui" in long_pt, "descrição longa sem o item de menu em português")
+    require("(EBL)" in long_pt and "(VRM)" in long_pt, "descrição longa sem as siglas da régua e do compasso")
+    for token in ("(EBL)", "(VRM)", "ERBL"):
+        for msgid, msgstr in catalog.items():
+            require(msgid.count(token) == msgstr.count(token), f"a sigla {token} foi traduzida em {msgid[:80]!r}")
+
+    for msgid in unique:
+        rulers = len(re.findall(r"\bruler\b", msgid, flags=re.IGNORECASE))
+        dividers = len(re.findall(r"\bdividers\b", msgid, flags=re.IGNORECASE))
+        require(msgid.count("(EBL)") >= rulers, f"régua sem (EBL): {msgid[:80]!r}")
+        require(msgid.count("(VRM)") >= dividers, f"compasso sem (VRM): {msgid[:80]!r}")
 
     pi = (ROOT / "src" / "navtools_pi.cpp").read_text(encoding="utf-8")
     panel = (ROOT / "src" / "navtools_panel.cpp").read_text(encoding="utf-8")
     session = (ROOT / "src" / "core" / "nav_session.h").read_text(encoding="utf-8")
-    require('kCenterChartDividersLabel[] = "Center chart dividers here"' in session, "rótulo inglês do menu")
-    require('_("Center chart dividers here")' in pi, "o menu não passa pela tradução")
+    require('kCenterErblLabel[] = "Center ERBL here"' in session, "rótulo inglês do menu")
+    require('_("Center ERBL here")' in pi, "o menu não passa pela tradução")
+    erbl_menu = pi.split("void navtools_pi::CenterErblAt", 1)[1].split("\nconst ", 1)[0]
+    require("CenterErblHere" in erbl_menu and "ShowPanel(true, false)" in erbl_menu, "o menu não abre no clique")
+    require("ShowToolsCentered" not in erbl_menu and "ReassertOwnshipAnchors" not in erbl_menu,
+            "o menu recolocaria o clique no viewport ou no navio")
+    require("ShowPanel(show, show)" in pi, "o botão da barra deixou de centralizar no viewport")
     require("AddLocaleCatalog" in pi and CATALOG in (ROOT / "src" / "navtools_i18n.h").read_text(encoding="utf-8"),
             "catálogo opencpn-navtools_pi")
     require("kDisplayedDecimalSeparator" in panel, "o campo numérico não usa o ponto de exibição")
     require("wxLOCALE_DECIMAL_POINT" not in panel and "LocaleSeparator" not in panel,
             "o campo voltou a seguir o separador do locale")
-    require('GetPlugInVersionPatch() { return 10; }' in pi, "patch da versão")
+    require('GetPlugInVersionPatch() { return 11; }' in pi, "patch da versão")
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    require("project(navtools_pi VERSION 1.0.10 " in cmake, "CMake não está na 1.0.10")
+    require("project(navtools_pi VERSION 1.0.11 " in cmake, "CMake não está na 1.0.11")
     require("share/locale/pt_BR/LC_MESSAGES" in cmake and "share/locale/pt/LC_MESSAGES" in cmake,
             "o pacote não instala o locale")
 
@@ -149,7 +169,7 @@ def main() -> int:
             mo = root / language / "LC_MESSAGES" / f"{CATALOG}.mo"
             loaded = read_mo(mo.read_bytes())
             require(loaded.get("Nautical tools") == "Ferramentas náuticas", f".mo {language}")
-            require(loaded.get("Center chart dividers here") == "Centralizar o compasso aqui", f"menu {language}")
+            require(loaded.get("Center ERBL here") == "Centralizar ERBL aqui", f"menu {language}")
         msgfmt = shutil.which("msgfmt")
         if msgfmt:
             msgfmt_root = root / "msgfmt"

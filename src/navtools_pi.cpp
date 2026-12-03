@@ -210,7 +210,7 @@ int navtools_pi::Init() {
     EnsureLocaleCatalog();
     LoadConfig();
     m_tool_id = InstallToolbarTool();
-    auto* item = new wxMenuItem(nullptr, wxID_ANY, _("Center chart dividers here"));
+    auto* item = new wxMenuItem(nullptr, wxID_ANY, _("Center ERBL here"));
     m_center_dividers_id = AddCanvasContextMenuItem(item, this);
     if (m_center_dividers_id < 0) {
         delete item;
@@ -251,7 +251,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 10; }
+int navtools_pi::GetPlugInVersionPatch() { return 11; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -266,23 +266,24 @@ wxBitmap* navtools_pi::GetPlugInBitmap() {
 
 wxString navtools_pi::GetCommonName() { return _("NavTools"); }
 
-wxString navtools_pi::GetShortDescription() { return _("Parallel ruler and nautical dividers"); }
+wxString navtools_pi::GetShortDescription() { return _("Parallel ruler (EBL) and nautical dividers (VRM)"); }
 
 wxString navtools_pi::GetLongDescription() {
     wxString text = _(
-        "Draws on the chart a parallel ruler on the chosen true bearing and nautical dividers with a geodesic "
+        "Draws on the chart a parallel ruler (EBL) on the chosen true bearing and nautical dividers (VRM) with a geodesic "
         "radius in nautical miles.\n\n"
-        "There is one ruler and one pair of dividers at a time. Both can be dragged and keep the anchor in "
-        "latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler passing "
-        "through the center of the dividers; the line can snap to the tangent and the center, or the click can be "
+        "There is one ruler (EBL) and one pair of dividers (VRM) at a time. Both can be dragged and keep the anchor in "
+        "latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler (EBL) passing "
+        "through the center of the dividers (VRM); the line can snap to the tangent and the center, or the click can be "
         "locked to the chart. Dragging moves the line, the circumference, and the cross; Alt, or the adjust "
-        "control in the panel, rotates the bearing and changes the radius. The ruler's direction is the bearing "
+        "control in the panel, rotates the bearing and changes the radius. The ruler (EBL)'s direction is the bearing "
         "on the Mercator chart, stable under zoom. Numeric fields accept a point or a comma, typed or pasted, "
-        "without selecting the text. The chart context menu has Center chart dividers here, which places the "
-        "dividers at the right-click point. Opening the window shows the ruler and the dividers at the center of "
-        "the visible chart. Closing the window, or releasing the toolbar button, hides both and gives the click "
-        "back to the chart. CENT fixes both on own ship; OFF CENT leaves them free. Dragging to move releases "
-        "CENT. The window always opens in OFF CENT.\n\n");
+        "without selecting the text. The chart context menu has Center ERBL here, which places the ruler (EBL) and the "
+        "dividers (VRM) at the right-click point even when they are not kept together, switches from CENT to OFF CENT, "
+        "and opens the window there instead of at the center of the view. Opening the window from the toolbar shows the "
+        "ruler (EBL) and the dividers (VRM) at the center of the visible chart. Closing the window, or releasing the "
+        "toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves "
+        "them free. Dragging to move releases CENT. The window always opens in OFF CENT.\n\n");
     wxString version = _(
         "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12.");
     version.Replace("%s", wxString::FromUTF8(NAVTOOLS_VERSION));
@@ -330,7 +331,7 @@ void navtools_pi::OnContextMenuItemCallback(int id) {
     if (!navtools::ChartClickAnchor(m_chart_click, where)) {
         return;
     }
-    CenterDividersAt(where);
+    CenterErblAt(where);
 }
 
 bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
@@ -702,6 +703,10 @@ void navtools_pi::EnsurePanel() {
     }
 }
 
+// center_on_chart fica true só na abertura pelo botão da barra, que põe as
+// duas ferramentas no centro do viewport. false é o restauro da sessão e o
+// menu Center ERBL here: o clique já está nas âncoras e não pode ser trocado
+// pelo centro da vista.
 void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
     EnsurePanel();
     if (!m_panel) {
@@ -911,18 +916,19 @@ void navtools_pi::CaptureChartRightClick(const wxMouseEvent& event) {
     navtools::RememberChartRightClick(m_chart_click, {lat, lon});
 }
 
-void navtools_pi::CenterDividersAt(navtools::LatLon where) {
+void navtools_pi::CenterErblAt(navtools::LatLon where) {
     auto tools = Snapshot();
-    if (!navtools::CenterChartDividersHere(tools, where)) {
+    if (!navtools::CenterErblHere(tools, where)) {
         return;
     }
     ApplySession(tools);
-    ReassertOwnshipAnchors();
-    if (m_panel) {
-        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
-    }
-    SaveConfig();
-    RefreshCanvases();
+    // Não recentrar no viewport nem devolver as âncoras ao navio. O modo sai
+    // de CENT antes de a janela abrir, para um fix que chegue no meio do Show
+    // não puxar as âncoras.
+    m_center_on_next_view = false;
+    m_ship_centre = navtools::ShipCentreAfterErblCenter(m_ship_centre);
+    m_ownship_holding = false;
+    ShowPanel(true, false);
 }
 
 const PlugIn_ViewPort* navtools_pi::ViewportForEvent(const wxMouseEvent& event) const {
@@ -1045,7 +1051,7 @@ void navtools_pi::EnsureLocaleCatalog() {
 int navtools_pi::InstallToolbarTool() {
     const ToolbarSvgSet icons = WriteToolbarIcons(m_scheme);
     const wxString tip = _("Nautical tools");
-    const wxString help = _("Opens the parallel ruler and the nautical dividers");
+    const wxString help = _("Opens the parallel ruler (EBL) and the nautical dividers (VRM)");
     int tool_id = -1;
     if (ToolbarIconsReady(icons)) {
         tool_id = InsertPlugInToolSVG(tip, icons.normal, icons.rollover, icons.toggled, wxITEM_CHECK, tip, help,
