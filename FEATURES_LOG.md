@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10 e da 1.0.11. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11 e das marcações gravadas do ERBL. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -40,6 +40,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **EBL**, **VRM**, **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n) e [1.0.11, siglas](#v111-siglas).
 - Os textos da interface que nomeiam a régua levam **(EBL)** e os que nomeiam o compasso levam **(VRM)**, em inglês e em português. Ver [1.0.11, siglas](#v111-siglas).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
+- Gravar a marcação atual do ERBL na carta, em cinza claro, fixa em latitude e longitude, com o gerenciador lateral das marcações salvas. Ver [marcações gravadas](#lapis).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -364,6 +365,37 @@ O nome do SVG da barra segue a versão, como na [1.0.10](#v110-erbl): `navtools_
 - Se o modo é **CENT**, passa para **OFF CENT**, porque o usuário escolheu uma posição fixa na carta.
 - O diálogo do NavTools abre. Se estava fechado, o botão da barra fica ativo e a linha e o círculo aparecem na carta.
 - Abrir por esse item não troca o `(lat, lon)` clicado pelo centro do viewport. Abrir pelo botão da barra continua pondo os dois no centro da carta visível.
+
+<a id="lapis"></a>
+
+### Marcações gravadas do ERBL (traço a lápis)
+
+**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`: este pedido não pediu bump, e o nome do SVG da barra continua o da [1.0.11](#v111-siglas). Não muda o desenho, o arraste, o snap, a trava, o CENT, o menu **Center ERBL here** nem os números da ferramenta viva.
+
+**Pedido:** gravar na carta a marcação atual do ERBL (ou da EBL, ou do VRM), no jeito de um traço a lápis, e gerir essas marcações numa seção que se abre para o lado no próprio painel **Ferramentas náuticas**.
+
+- O botão **Save marking** (**Gravar marcação**) copia a marcação viva. A régua (EBL) e o compasso (VRM) vivos continuam onde estão e podem fazer outra marcação em seguida. Sem nenhum dos dois ligado e colocado, o botão não grava nada.
+- A marcação gravada fica nas coordenadas geográficas do momento da gravação. Não acompanha o pan nem o zoom, não segue o navio no **CENT** e não é arrastável: o hit-test continua só na ferramenta viva.
+- A cor é cinza claro, legível em Dia, Crepúsculo e Noite. O traço e o tracejado saem iguais no DC e no OpenGL: o tracejado já chega partido em pedaços, e os dois renderizadores desenham esses pedaços.
+- Os rótulos de graus (`°`) e de distância (`NM`) usam ponto decimal. Vale o mesmo padrão da [1.0.9, números](#v109-numeros).
+
+Geometria, medida em loxodromia para a EBL e em círculo geodésico para o VRM:
+
+- **EBL e VRM juntas** (acopladas, ou com os centros a no máximo `0,005` NM): em vez da reta infinita, um segmento contínuo sai do centro na marcação verdadeira e mede `1,05` × o raio, e um segmento tracejado sai do centro na recíproca com o mesmo comprimento. Do círculo ficam dois arcos de `15°`, um centrado na marcação verdadeira e outro na recíproca.
+- **EBL e VRM separadas:** a origem dos segmentos é o pé da perpendicular do centro do círculo à reta da EBL, no plano da Mercator, o mesmo pé que o snap usa. Desse pé, o segmento contínuo mede `1,25` × o raio na marcação verdadeira, e o tracejado mede `1,25` × o raio na recíproca. Do círculo ficam arcos de `15°` só nos cruzamentos da reta da EBL com o círculo: dois se a reta corta, um se é tangente (folga de `0,01` NM, ou `0,01%` do raio, o que for maior), nenhum se a reta não encontra o círculo.
+- **Só VRM:** a circunferência inteira, com o rótulo de NM. Sem segmento de EBL.
+- **Só EBL:** não há raio, então não há círculo nem arco. A marcação gravada é a loxodromia infinita pela âncora. Na tela, o lado da marcação verdadeira é contínuo e o recíproco é tracejado, os dois recortados no retângulo da carta. O rótulo é só a marcação em graus.
+
+Visibilidade e sessão:
+
+- Fechar o diálogo, ou soltar o botão ERBL da barra, esconde as marcações gravadas junto com a linha e o círculo vivos, como na [1.0.7, diálogo](#v107-dialogo). Reabrir mostra de novo só as que estão individualmente visíveis. A visibilidade de cada uma não se perde ao fechar.
+- A lista fica em `/PlugIns/navtools_pi`, na chave `PencilMarks`, com geometria, latitude, longitude, marcação, raio, modo, visibilidade, nome ou observação e o instante da gravação. Uma configuração antiga, sem essa chave, abre sem marcações gravadas.
+
+Gerenciador, no próprio `NavToolsPanel`, aberto para o lado por **Show markings** / **Hide markings** (**Mostrar marcações** / **Ocultar marcações**):
+
+- A lista mostra nome ou observação, marcação, raio e horário em UTC (`YYYY-MM-DD HH:MM UTC`), com ponto decimal.
+- Cada marcação pode ser mostrada ou ocultada sozinha, ter o nome editado, e ser apagada. **Delete all** (**Apagar todas**) esvazia a lista. O contador dos nomes `ERBL N` não recomeça do 1.
+- **Center chart** (**Centralizar carta**) leva a carta à marcação, pela `CanvasJumpToPosition` (ou `JumpToPosition`), mantendo a escala atual. O ponto é o centro do VRM, a âncora quando só há EBL, ou o meio entre o centro e o pé quando os dois estão separados.
 
 <a id="este-log"></a>
 

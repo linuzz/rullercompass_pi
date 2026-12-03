@@ -7,6 +7,8 @@
 
 #include <map>
 #include <memory>
+#include <string>
+#include <vector>
 
 struct ChartLockTimer;
 
@@ -61,6 +63,12 @@ public:
     void OnChartLock(bool checked) override;
     void OnShipCentreMode(bool centred) override;
     void OnPanelClosed() override;
+    void OnSavePencilMark() override;
+    void OnPencilVisible(const std::string& id, bool visible) override;
+    void OnPencilCenterChart(const std::string& id) override;
+    void OnPencilRename(const std::string& id, const std::string& name) override;
+    void OnPencilDelete(const std::string& id) override;
+    void OnPencilDeleteAll() override;
 
 private:
     navtools::ToolSession Snapshot() const;
@@ -85,6 +93,9 @@ private:
     void CenterErblAt(navtools::LatLon where);
     wxWindow* Canvas() const;
     navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
+    navtools::PencilDraw MakePencil(const PlugIn_ViewPort& viewport) const;
+    void SyncPencilPanel();
+    const navtools::PencilMark* FindPencil(const std::string& id) const;
     void RefreshCanvases() const;
     void CancelDrag(bool save);
     void PollChartLock();
@@ -119,6 +130,8 @@ private:
     bool m_keep_together = false;
     bool m_snap_enabled = false;
     bool m_adjust_on_drag = false;
+    std::vector<navtools::PencilMark> m_pencil_marks;
+    int m_pencil_seq = 1;
     navtools::ShipCentreMode m_ship_centre = navtools::ShipCentreMode::OffCentred;
     navtools::OwnshipFix m_ownship_fix;
     bool m_ownship_holding = false;

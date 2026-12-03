@@ -18,7 +18,7 @@ option(NAVTOOLS_BUILD_PLUGIN "Compila o plugin OpenCPN navtools_pi" ON)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-add_library(navtools_core STATIC src/core/nav_geometry.cpp src/core/nav_session.cpp)
+add_library(navtools_core STATIC src/core/nav_geometry.cpp src/core/nav_session.cpp src/core/pencil_mark.cpp)
 target_include_directories(navtools_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core")
 if(MSVC)
   target_compile_options(navtools_core PRIVATE /utf-8 /W4 /EHsc)
@@ -28,7 +28,7 @@ endif()
 
 if(NAVTOOLS_BUILD_TESTS)
   enable_testing()
-  add_executable(navtools_tests tests/test_geometry.cpp)
+  add_executable(navtools_tests tests/test_geometry.cpp tests/test_pencil.cpp)
   target_link_libraries(navtools_tests PRIVATE navtools_core)
   if(MSVC)
     target_compile_options(navtools_tests PRIVATE /utf-8 /W4 /EHsc)

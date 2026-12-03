@@ -328,6 +328,21 @@ ConfigValues ExportPluginSettings(const ToolSession& tools) {
     values["KeepTogether"] = Flag(tools.keep_together);
     values["SnapEnabled"] = Flag(tools.snap_enabled);
     values["AdjustOnDrag"] = Flag(tools.adjust_on_drag);
+    // Uma linha só: o wxFileConfig quebra o valor num newline cru.
+    values["PencilMarks"] = [](const std::string& text) {
+        std::string out;
+        out.reserve(text.size());
+        for (char c : text) {
+            if (c == '\\') {
+                out += "\\\\";
+            } else if (c == '\n') {
+                out += "\\n";
+            } else if (c != '\r') {
+                out.push_back(c);
+            }
+        }
+        return out;
+    }(SerializePencilMarks(tools.pencil_marks, tools.pencil_seq));
     return values;
 }
 
@@ -382,6 +397,31 @@ ToolSession ImportPluginSettings(const ConfigValues& values) {
     }
     if (const std::string* text = Find(values, "AdjustOnDrag")) {
         tools.adjust_on_drag = ParseFlag(*text);
+    }
+    if (const std::string* text = Find(values, "PencilMarks")) {
+        std::string multiline;
+        multiline.reserve(text->size());
+        for (size_t i = 0; i < text->size(); ++i) {
+            if ((*text)[i] == '\\' && i + 1 < text->size()) {
+                const char next = (*text)[++i];
+                if (next == 'n') {
+                    multiline.push_back('\n');
+                } else if (next == '\\') {
+                    multiline.push_back('\\');
+                } else {
+                    multiline.push_back('\\');
+                    multiline.push_back(next);
+                }
+                continue;
+            }
+            multiline.push_back((*text)[i]);
+        }
+        std::vector<PencilMark> marks;
+        int seq = tools.pencil_seq;
+        if (DeserializePencilMarks(multiline, marks, seq)) {
+            tools.pencil_marks = std::move(marks);
+            tools.pencil_seq = std::max(1, seq);
+        }
     }
     return tools;
 }
@@ -544,6 +584,119 @@ void HideToolsForClosedDialog(ToolSession& tools) {
     tools.panel_open = false;
     tools.ruler_enabled = false;
     tools.compass_enabled = false;
+}
+
+namespace {
+
+std::string TrimName(std::string name) {
+    auto space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r'; };
+    while (!name.empty() && space(static_cast<unsigned char>(name.front()))) {
+        name.erase(name.begin());
+    }
+    while (!name.empty() && space(static_cast<unsigned char>(name.back()))) {
+        name.pop_back();
+    }
+    if (name.size() > 200) {
+        name.resize(200);
+    }
+    return name;
+}
+
+PencilMark* FindPencil(ToolSession& tools, const std::string& id) {
+    for (PencilMark& mark : tools.pencil_marks) {
+        if (mark.id == id) {
+            return &mark;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+bool SavePencilMark(ToolSession& tools, double created_unix) {
+    const bool ebl = tools.ruler_enabled && tools.ruler_placed && std::isfinite(tools.ruler_anchor.lat) &&
+                     std::isfinite(tools.ruler_anchor.lon);
+    const bool vrm = tools.compass_enabled && tools.compass_placed && std::isfinite(tools.compass_center.lat) &&
+                     std::isfinite(tools.compass_center.lon) && tools.compass_radius_nm >= 0.01;
+    if (!ebl && !vrm) {
+        return false;
+    }
+    if (tools.pencil_seq < 1) {
+        tools.pencil_seq = 1;
+    }
+    PencilMark mark;
+    mark.id = std::to_string(tools.pencil_seq++);
+    mark.name = "ERBL " + mark.id;
+    mark.visible = true;
+    mark.created_unix = std::isfinite(created_unix) ? created_unix : 0.0;
+    mark.bearing_deg = NormalizeBearing(tools.ruler_bearing_deg);
+    mark.radius_nm = tools.compass_radius_nm;
+    mark.ebl_anchor = tools.ruler_anchor;
+    mark.vrm_center = tools.compass_center;
+    if (ebl && vrm) {
+        const bool same_center = tools.keep_together ||
+                                 GeodesicDistanceNm(tools.ruler_anchor, tools.compass_center) <= kPencilSameCenterNm;
+        mark.kind = same_center ? PencilKind::Coupled : PencilKind::Separated;
+        if (same_center) {
+            const LatLon center = tools.compass_center;
+            mark.ebl_anchor = center;
+            mark.vrm_center = center;
+        }
+    } else if (vrm) {
+        mark.kind = PencilKind::VrmOnly;
+        mark.bearing_deg = 0.0;
+        mark.ebl_anchor = tools.compass_center;
+    } else {
+        mark.kind = PencilKind::EblOnly;
+        mark.radius_nm = 0.0;
+        mark.vrm_center = tools.ruler_anchor;
+    }
+    tools.pencil_marks.push_back(std::move(mark));
+    return true;
+}
+
+bool SetPencilVisible(ToolSession& tools, const std::string& id, bool visible) {
+    PencilMark* mark = FindPencil(tools, id);
+    if (!mark) {
+        return false;
+    }
+    mark->visible = visible;
+    return true;
+}
+
+bool RenamePencilMark(ToolSession& tools, const std::string& id, const std::string& name) {
+    PencilMark* mark = FindPencil(tools, id);
+    if (!mark) {
+        return false;
+    }
+    const std::string trimmed = TrimName(name);
+    mark->name = trimmed.empty() ? "ERBL" : trimmed;
+    return true;
+}
+
+bool DeletePencilMark(ToolSession& tools, const std::string& id) {
+    const auto found = std::find_if(tools.pencil_marks.begin(), tools.pencil_marks.end(),
+                                    [&](const PencilMark& mark) { return mark.id == id; });
+    if (found == tools.pencil_marks.end()) {
+        return false;
+    }
+    tools.pencil_marks.erase(found);
+    return true;
+}
+
+void DeleteAllPencilMarks(ToolSession& tools) { tools.pencil_marks.clear(); }
+
+std::vector<PencilMark> PencilMarksOnChart(const ToolSession& tools) {
+    std::vector<PencilMark> shown;
+    if (!tools.panel_open) {
+        return shown;
+    }
+    for (const PencilMark& mark : tools.pencil_marks) {
+        if (mark.visible) {
+            shown.push_back(mark);
+        }
+    }
+    return shown;
 }
 
 }  // namespace navtools

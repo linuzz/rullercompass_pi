@@ -16,11 +16,13 @@
 #include <wx/dcclient.h>
 #include <wx/panel.h>
 #include <wx/renderer.h>
+#include <wx/scrolwin.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/spinbutt.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
+#include <wx/textdlg.h>
 #include <wx/tglbtn.h>
 
 #include "navtools_i18n.h"
@@ -557,7 +559,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
               wxDefaultSize,
                       wxCAPTION | wxCLOSE_BOX | wxFRAME_TOOL_WINDOW | (parent ? wxFRAME_FLOAT_ON_PARENT : 0)),
       m_host(host) {
-    auto* root = new wxBoxSizer(wxVERTICAL);
+    auto* root = new wxBoxSizer(wxHORIZONTAL);
     auto* body = new wxPanel(this);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
@@ -663,8 +665,39 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
     sizer->Add(m_radius_readout, 0, wxTOP, 2);
 
+    auto* mark_row = new wxBoxSizer(wxHORIZONTAL);
+    m_save_mark = new wxButton(body, wxID_ANY, _("Save marking"));
+    m_save_mark->SetToolTip(_("Saves the current ERBL on the chart in pencil gray and leaves the live tools free."));
+    m_toggle_marks = new wxButton(body, wxID_ANY, _("Show markings"));
+    m_toggle_marks->SetToolTip(_("Saved markings"));
+    mark_row->Add(m_save_mark, 0, wxRIGHT, 6);
+    mark_row->Add(m_toggle_marks, 0);
+    sizer->Add(mark_row, 0, wxTOP, 10);
+
     body->SetSizer(sizer);
-    root->Add(body, 1, wxEXPAND | wxALL, 8);
+
+    m_marks_side = new wxPanel(this);
+    auto* side = new wxBoxSizer(wxVERTICAL);
+    auto* side_title = new wxStaticText(m_marks_side, wxID_ANY, _("Saved markings"));
+    side_title->SetToolTip(_("Time is UTC."));
+    side->Add(side_title, 0, wxLEFT | wxRIGHT | wxTOP, 8);
+    m_marks_empty = new wxStaticText(m_marks_side, wxID_ANY, _("No saved markings"));
+    side->Add(m_marks_empty, 0, wxLEFT | wxRIGHT | wxTOP, 8);
+    m_marks_scroll = new wxScrolledWindow(m_marks_side, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
+    m_marks_scroll->SetScrollRate(0, FromDIP(16));
+    m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
+    m_marks_rows = new wxBoxSizer(wxVERTICAL);
+    m_marks_scroll->SetSizer(m_marks_rows);
+    side->Add(m_marks_scroll, 1, wxEXPAND | wxALL, 4);
+    m_delete_all = new wxButton(m_marks_side, wxID_ANY, _("Delete all"));
+    m_delete_all->SetToolTip(_("Deletes every saved marking."));
+    side->Add(m_delete_all, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    m_marks_side->SetSizer(side);
+    m_marks_side->SetMinSize(FromDIP(wxSize(320, 240)));
+
+    root->Add(body, 0, wxEXPAND | wxALL, 8);
+    root->Add(m_marks_side, 0, wxEXPAND | wxTOP | wxBOTTOM | wxRIGHT, 8);
+    root->Show(m_marks_side, false);
     SetSizer(root);
 
     m_together->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnKeepTogetherToggle, this);
@@ -677,6 +710,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_compass->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnCompassToggle, this);
     m_ruler_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnRulerCenter, this);
     m_compass_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCompassCenter, this);
+    m_save_mark->Bind(wxEVT_BUTTON, &NavToolsPanel::OnSaveMark, this);
+    m_toggle_marks->Bind(wxEVT_BUTTON, &NavToolsPanel::OnToggleMarks, this);
+    m_delete_all->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDeleteAll, this);
     m_bearing->SetOnChange([this] { PublishBearing(); });
     m_radius->SetOnChange([this] { PublishRadius(); });
     Bind(wxEVT_CLOSE_WINDOW, &NavToolsPanel::OnClose, this);
@@ -857,6 +893,157 @@ void NavToolsPanel::OnCompassCenter(wxCommandEvent&) {
     }
     m_host->OnCompassEnabled(true);
     m_host->OnCompassCenter();
+}
+
+void NavToolsPanel::OnSaveMark(wxCommandEvent&) {
+    if (m_host) {
+        m_host->OnSavePencilMark();
+    }
+}
+
+void NavToolsPanel::OnToggleMarks(wxCommandEvent&) {
+    m_marks_open = !m_marks_open;
+    if (wxSizer* sizer = GetSizer()) {
+        sizer->Show(m_marks_side, m_marks_open);
+    }
+    if (m_toggle_marks) {
+        m_toggle_marks->SetLabel(m_marks_open ? _("Hide markings") : _("Show markings"));
+    }
+    Layout();
+    Fit();
+}
+
+const std::string* NavToolsPanel::PencilIdOf(wxWindow* window) const {
+    if (!window) {
+        return nullptr;
+    }
+    const int index = window->GetId() - 1000;
+    if (index < 0 || static_cast<size_t>(index) >= m_row_ids.size()) {
+        return nullptr;
+    }
+    return &m_row_ids[static_cast<size_t>(index)];
+}
+
+void NavToolsPanel::RebuildPencilList() {
+    if (!m_marks_rows || !m_marks_scroll || !m_marks_empty) {
+        return;
+    }
+    m_marks_rows->Clear(true);
+    m_row_ids.clear();
+    m_marks_empty->Show(m_pencil_entries.empty());
+    if (m_delete_all) {
+        m_delete_all->Enable(!m_pencil_entries.empty());
+    }
+    for (size_t i = 0; i < m_pencil_entries.size(); ++i) {
+        const PencilListEntry& entry = m_pencil_entries[i];
+        const int row_id = 1000 + static_cast<int>(m_row_ids.size());
+        m_row_ids.push_back(entry.id);
+        auto* row = new wxPanel(m_marks_scroll);
+        auto* column = new wxBoxSizer(wxVERTICAL);
+        auto* top = new wxBoxSizer(wxHORIZONTAL);
+        auto* show = new wxCheckBox(row, row_id, wxEmptyString);
+        show->SetValue(entry.visible);
+        show->SetToolTip(_("Show or hide this marking."));
+        auto* text = new wxStaticText(row, wxID_ANY, FromUtf8(entry.summary));
+        text->Wrap(FromDIP(220));
+        top->Add(show, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+        top->Add(text, 1, wxEXPAND);
+        column->Add(top, 0, wxEXPAND);
+        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        auto* center = new wxButton(row, row_id, _("Center chart"));
+        center->SetToolTip(_("Centers the chart on this saved marking."));
+        auto* edit = new wxButton(row, row_id, _("Edit"));
+        edit->SetToolTip(_("Name or note"));
+        auto* erase = new wxButton(row, row_id, _("Delete"));
+        erase->SetToolTip(_("Deletes this saved marking."));
+        buttons->Add(center, 0, wxRIGHT, 4);
+        buttons->Add(edit, 0, wxRIGHT, 4);
+        buttons->Add(erase, 0);
+        column->Add(buttons, 0, wxTOP, 2);
+        row->SetSizer(column);
+        show->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnPencilShow, this);
+        center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilCenter, this);
+        edit->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilEdit, this);
+        erase->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDelete, this);
+        m_marks_rows->Add(row, 0, wxEXPAND | wxBOTTOM, 8);
+    }
+    m_marks_scroll->FitInside();
+    m_marks_scroll->Layout();
+    if (m_marks_side) {
+        m_marks_side->Layout();
+    }
+}
+
+void NavToolsPanel::ApplyPencilList(const std::vector<PencilListEntry>& entries) {
+    m_pencil_entries = entries;
+    const int generation = ++m_pencil_generation;
+    CallAfter([this, generation] {
+        if (generation != m_pencil_generation || m_allow_destroy) {
+            return;
+        }
+        RebuildPencilList();
+    });
+}
+
+void NavToolsPanel::SetPencilMarks(const std::vector<PencilListEntry>& entries) { ApplyPencilList(entries); }
+
+void NavToolsPanel::OnPencilShow(wxCommandEvent& event) {
+    if (m_updating || !m_host) {
+        return;
+    }
+    const std::string* id = PencilIdOf(wxDynamicCast(event.GetEventObject(), wxWindow));
+    if (!id) {
+        return;
+    }
+    m_host->OnPencilVisible(*id, event.IsChecked());
+}
+
+void NavToolsPanel::OnPencilCenter(wxCommandEvent& event) {
+    if (!m_host) {
+        return;
+    }
+    const std::string* id = PencilIdOf(wxDynamicCast(event.GetEventObject(), wxWindow));
+    if (id) {
+        m_host->OnPencilCenterChart(*id);
+    }
+}
+
+void NavToolsPanel::OnPencilEdit(wxCommandEvent& event) {
+    if (!m_host) {
+        return;
+    }
+    const std::string* id = PencilIdOf(wxDynamicCast(event.GetEventObject(), wxWindow));
+    if (!id) {
+        return;
+    }
+    std::string current;
+    for (const PencilListEntry& entry : m_pencil_entries) {
+        if (entry.id == *id) {
+            current = entry.name;
+            break;
+        }
+    }
+    wxTextEntryDialog dialog(this, _("Name or note"), _("Saved markings"), FromUtf8(current));
+    if (dialog.ShowModal() != wxID_OK) {
+        return;
+    }
+    m_host->OnPencilRename(*id, Utf8Of(dialog.GetValue()));
+}
+
+void NavToolsPanel::OnPencilDelete(wxCommandEvent& event) {
+    if (!m_host) {
+        return;
+    }
+    const std::string* id = PencilIdOf(wxDynamicCast(event.GetEventObject(), wxWindow));
+    if (id) {
+        m_host->OnPencilDelete(*id);
+    }
+}
+
+void NavToolsPanel::OnPencilDeleteAll(wxCommandEvent&) {
+    if (m_host) {
+        m_host->OnPencilDeleteAll();
+    }
 }
 
 void NavToolsPanel::OnClose(wxCloseEvent& event) {

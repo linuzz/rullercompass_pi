@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <functional>
 #include <limits>
 #include <string>
@@ -283,7 +284,9 @@ wxString navtools_pi::GetLongDescription() {
         "and opens the window there instead of at the center of the view. Opening the window from the toolbar shows the "
         "ruler (EBL) and the dividers (VRM) at the center of the visible chart. Closing the window, or releasing the "
         "toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves "
-        "them free. Dragging to move releases CENT. The window always opens in OFF CENT.\n\n");
+        "them free. Dragging to move releases CENT. The window always opens in OFF CENT. Saving the current "
+        "ERBL leaves a pencil-gray marking fixed in latitude and longitude; it hides when the window closes and "
+        "comes back when the window opens.\n\n");
     wxString version = _(
         "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12.");
     version.Replace("%s", wxString::FromUTF8(NAVTOOLS_VERSION));
@@ -336,22 +339,38 @@ void navtools_pi::OnContextMenuItemCallback(int id) {
 
 bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
     Remember(viewport);
-    if (!viewport || (!m_ruler_enabled && !m_compass_enabled)) {
+    if (!viewport || !m_panel_open) {
         return false;
     }
-    navtools::OverlayModel model = MakeModel(*viewport);
-    navtools::DrawOverlayDC(dc, model, SchemeFrom(m_scheme), LabelFont());
-    return true;
+    bool drew = false;
+    const navtools::PencilDraw pencil = MakePencil(*viewport);
+    if (!pencil.empty()) {
+        navtools::DrawPencilDC(dc, pencil, SchemeFrom(m_scheme), LabelFont());
+        drew = true;
+    }
+    if (m_ruler_enabled || m_compass_enabled) {
+        navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont());
+        drew = true;
+    }
+    return drew;
 }
 
 bool navtools_pi::RenderGLOverlay(wxGLContext*, PlugIn_ViewPort* viewport) {
     Remember(viewport);
-    if (!viewport || (!m_ruler_enabled && !m_compass_enabled)) {
+    if (!viewport || !m_panel_open) {
         return false;
     }
-    navtools::OverlayModel model = MakeModel(*viewport);
-    navtools::DrawOverlayGL(model, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
-    return true;
+    bool drew = false;
+    const navtools::PencilDraw pencil = MakePencil(*viewport);
+    if (!pencil.empty()) {
+        navtools::DrawPencilGL(pencil, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        drew = true;
+    }
+    if (m_ruler_enabled || m_compass_enabled) {
+        navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        drew = true;
+    }
+    return drew;
 }
 
 bool navtools_pi::RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* viewport, int, int priority) {
@@ -642,6 +661,116 @@ void navtools_pi::OnPanelClosed() {
     ShowPanel(false, false);
 }
 
+void navtools_pi::SyncPencilPanel() {
+    if (!m_panel) {
+        return;
+    }
+    std::vector<PencilListEntry> entries;
+    entries.reserve(m_pencil_marks.size());
+    for (const navtools::PencilMark& mark : m_pencil_marks) {
+        PencilListEntry entry;
+        entry.id = mark.id;
+        entry.name = mark.name;
+        entry.summary = navtools::PencilMarkSummary(mark);
+        entry.visible = mark.visible;
+        entries.push_back(std::move(entry));
+    }
+    m_panel->SetPencilMarks(entries);
+}
+
+const navtools::PencilMark* navtools_pi::FindPencil(const std::string& id) const {
+    for (const navtools::PencilMark& mark : m_pencil_marks) {
+        if (mark.id == id) {
+            return &mark;
+        }
+    }
+    return nullptr;
+}
+
+void navtools_pi::OnSavePencilMark() {
+    if (m_shutting_down) {
+        return;
+    }
+    auto tools = Snapshot();
+    if (!navtools::SavePencilMark(tools, static_cast<double>(std::time(nullptr)))) {
+        return;
+    }
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+    RefreshCanvases();
+}
+
+void navtools_pi::OnPencilVisible(const std::string& id, bool visible) {
+    if (m_shutting_down) {
+        return;
+    }
+    auto tools = Snapshot();
+    if (!navtools::SetPencilVisible(tools, id, visible)) {
+        return;
+    }
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+    RefreshCanvases();
+}
+
+void navtools_pi::OnPencilCenterChart(const std::string& id) {
+    const navtools::PencilMark* mark = FindPencil(id);
+    if (!mark || m_shutting_down) {
+        return;
+    }
+    const navtools::LatLon focus = navtools::PencilFocus(*mark);
+    const PlugIn_ViewPort* viewport = ViewportForInput();
+    const double scale = viewport && viewport->view_scale_ppm > 0.0 ? viewport->view_scale_ppm : 0.0;
+    wxWindow* canvas = Canvas();
+    if (canvas) {
+        CanvasJumpToPosition(canvas, focus.lat, focus.lon, scale);
+    } else {
+        JumpToPosition(focus.lat, focus.lon, scale);
+    }
+    RefreshCanvases();
+}
+
+void navtools_pi::OnPencilRename(const std::string& id, const std::string& name) {
+    if (m_shutting_down) {
+        return;
+    }
+    auto tools = Snapshot();
+    if (!navtools::RenamePencilMark(tools, id, name)) {
+        return;
+    }
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+}
+
+void navtools_pi::OnPencilDelete(const std::string& id) {
+    if (m_shutting_down) {
+        return;
+    }
+    auto tools = Snapshot();
+    if (!navtools::DeletePencilMark(tools, id)) {
+        return;
+    }
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+    RefreshCanvases();
+}
+
+void navtools_pi::OnPencilDeleteAll() {
+    if (m_shutting_down) {
+        return;
+    }
+    auto tools = Snapshot();
+    navtools::DeleteAllPencilMarks(tools);
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+    RefreshCanvases();
+}
+
 void navtools_pi::LoadConfig() {
     wxFileConfig* config = GetOCPNConfigObject();
     if (!config) {
@@ -695,6 +824,7 @@ void navtools_pi::EnsurePanel() {
     state.snap_enabled = m_snap_enabled;
     state.adjust_on_drag = m_adjust_on_drag;
     m_panel = new NavToolsPanel(Canvas(), this, state);
+    SyncPencilPanel();
     DimeWindow(m_panel);
     if (m_panel_x >= 0 && m_panel_y >= 0) {
         m_panel->SetPosition(wxPoint(m_panel_x, m_panel_y));
@@ -884,6 +1014,8 @@ navtools::ToolSession navtools_pi::Snapshot() const {
     tools.panel_x = m_panel_x;
     tools.panel_y = m_panel_y;
     tools.panel_open = m_panel_open;
+    tools.pencil_marks = m_pencil_marks;
+    tools.pencil_seq = m_pencil_seq;
     return tools;
 }
 
@@ -902,6 +1034,8 @@ void navtools_pi::ApplySession(const navtools::ToolSession& tools) {
     m_panel_x = tools.panel_x;
     m_panel_y = tools.panel_y;
     m_panel_open = tools.panel_open;
+    m_pencil_marks = tools.pencil_marks;
+    m_pencil_seq = tools.pencil_seq;
 }
 
 void navtools_pi::CaptureChartRightClick(const wxMouseEvent& event) {
@@ -987,6 +1121,17 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
     // GetDoubleCanvasPixLL projeta a âncora da régua sem arredondar para wxPoint.
     // A direção da reta não usa essa diferença de pixels.
     return navtools::BuildOverlay(state, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
+}
+
+navtools::PencilDraw navtools_pi::MakePencil(const PlugIn_ViewPort& viewport) const {
+    navtools::ViewFrame frame;
+    frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
+    frame.view_scale_ppm = viewport.view_scale_ppm;
+    frame.rotation_rad = viewport.rotation;
+    PlugIn_ViewPort copy = viewport;
+    return navtools::ProjectPencilMarks(m_pencil_marks, frame, [&copy](navtools::LatLon point) {
+        return ProjectLatLon(&copy, point);
+    });
 }
 
 navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,

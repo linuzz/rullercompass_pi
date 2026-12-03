@@ -2250,6 +2250,8 @@ void TestDisplayedDecimalPoint() {
     std::setlocale(LC_ALL, saved_c.c_str());
 }
 
+int RunPencilTests();
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -2271,6 +2273,7 @@ int main() {
     TestDialogAndShipCentre();
     TestModeButtonAndErblIcon();
     TestDisplayedDecimalPoint();
+    const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
-    return g_failed == 0 ? 0 : 1;
+    return g_failed + pencil_failed == 0 ? 0 : 1;
 }
