@@ -4,21 +4,26 @@ Plugin do [OpenCPN](https://opencpn.org) com duas ferramentas clássicas desenha
 sobre a carta, em modo simples: uma régua paralela e um compasso náutico ativos
 por vez.
 
-O alvo de uso a bordo é o **Windows Win32** do instalador oficial do
+O alvo de uso a bordo no Windows é o **Win32** do instalador oficial do
 OpenCPN 5.12.4 (`C:\Program Files (x86)\OpenCPN\`, wxWidgets 3.2.8,
-`wxmsw32u_core_vc14x.dll`). A API de plugin é a 1.18. O mesmo código também
-compila no Linux.
+`wxmsw32u_core_vc14x.dll`). A API de plugin é a 1.18. No Linux o mesmo
+código gera os tarballs que o Plugin Manager importa: Ubuntu 24.04 nativo
+e o Flatpak oficial.
 
 ## Download
 
-O download mais fácil do Windows Win32 está na aba
+O download está na aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases).
 
-Cada release anexa `navtools_pi.dll` e o pacote `navtools_pi-*.tar.gz`
-que o Plugin Manager do OpenCPN importa.
+Cada release anexa a DLL Windows e os pacotes `.tar.gz` que o Plugin
+Manager importa:
 
-- **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
-  recentes da `main`. Cada push na `main`, e cada disparo manual do
+- `navtools_pi.dll` e `navtools_pi-*_msvc-wx32-10-x86.tar.gz` — Windows Win32
+- `navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz` — Ubuntu 24.04
+- `navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz` — Flatpak
+
+- **Latest Windows Win32 build** (tag `latest`): os binários mais recentes
+  da `main`, Windows e Linux. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
 - Tags `v*` (por exemplo `v1.0.11`): a release com o nome da tag, com os
   binários daquela versão.
@@ -187,6 +192,25 @@ Os símbolos da API (`GetDoubleCanvasPixLL`, `GetCanvasPixLL`, construtores de `
 …) ficam indefinidos de propósito e são resolvidos quando o OpenCPN carrega
 o `.so`. Para só a geometria, use `-DNAVTOOLS_BUILD_PLUGIN=OFF`.
 
+O tarball do Plugin Manager sai com `cmake --build build --target package_plugin`.
+No Ubuntu 24.04 o nome é
+`navtools_pi-1.0.11_ubuntu-x86_64-24.04-x86_64.tar.gz`. O `metadata.xml`
+dentro dele fica em UTF-8, com `<target>ubuntu-x86_64</target>`,
+`<target-version>24.04</target-version>` e `<target-arch>x86_64</target-arch>`.
+O OpenCPN 5.12 grava esse alvo como `ubuntu-` mais a arquitetura; o infixo
+`-wx32` só aparece no Ubuntu 22.04. Para outro alvo, por exemplo o Flatpak:
+
+```bash
+cmake -S . -B build-flatpak -DCMAKE_BUILD_TYPE=Release \
+  -DNAVTOOLS_TARGET=flatpak-x86_64 \
+  -DNAVTOOLS_TARGET_VERSION=25.08 \
+  -DNAVTOOLS_TARGET_ARCH=x86_64
+cmake --build build-flatpak --target package_plugin
+```
+
+Esse segundo comando só troca o rótulo do pacote. O `.so` que o Flatpak
+carrega é o compilado dentro da runtime do app, como faz o workflow.
+
 ## Compilar a DLL no Windows Win32
 
 O OpenCPN 5.12.4-0 oficial no Windows é um processo de **32 bits**. O log
@@ -240,11 +264,12 @@ O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
 `windows-2022`, com o Visual Studio 2022 em Win32, roda os testes, confere a
 DLL e o tarball, e publica os dois como artefato do Actions. Em push na
 `main`, em tags `v*` e no disparo manual, os mesmos arquivos vão para a aba
-[Releases](https://github.com/linuzz/rullercompass_pi/releases): a tag `v*`
-vira uma release com esse nome, e a `main` (ou o disparo manual) atualiza a
-release contínua **Latest Windows Win32 build** (tag `latest`), sobrescrevendo
-os assets. Em pull request a release não é alterada.
-O mesmo workflow também compila o `.so` e os testes no Ubuntu 24.04.
+[Releases](https://github.com/linuzz/rullercompass_pi/releases), junto com
+os tarballs Ubuntu e Flatpak: a tag `v*` vira uma release com esse nome, e
+a `main` (ou o disparo manual) atualiza a release contínua **Latest Windows
+Win32 build** (tag `latest`), sobrescrevendo os assets. Em pull request a
+release não é alterada. O mesmo workflow compila o `.so`, os testes e o
+tarball Ubuntu no 24.04, e o tarball Flatpak dentro do OpenCPN do Flathub.
 
 Um OpenCPN **64 bits** não carrega esta DLL. O instalador oficial 5.12.4
 para Windows é 32 bits, mesmo quando o Windows é 64 bits. O campo
@@ -285,9 +310,28 @@ Instalação manual, se preferir: copie `navtools_pi.dll` para a pasta
 e reinicie. O botão da barra usa um SVG gravado na pasta temporária na
 inicialização; o ícone da lista de plugins está embutido na DLL.
 
-No Linux, para uma prova de carga local, copie `libnavtools_pi.so` para
-`~/.local/lib/opencpn/`. Isso só funciona se esse OpenCPN tiver sido
-compilado contra o mesmo wxWidgets 3.2 do sistema.
+## Instalar no OpenCPN (Linux)
+
+Baixe o `.tar.gz` do seu OpenCPN na aba
+[Releases](https://github.com/linuzz/rullercompass_pi/releases) e importe
+em **Opções → Plugins → Importar plugin**. Ative **NavTools** e reinicie
+se o botão não aparecer.
+
+**Ubuntu 24.04**, OpenCPN nativo com wxWidgets 3.2. O pacote é
+`navtools_pi-1.0.11_ubuntu-x86_64-24.04-x86_64.tar.gz`. O metadata declara
+alvo `ubuntu-x86_64`, versão `24.04` e arquitetura `x86_64`, em UTF-8.
+
+**Flatpak.** O pacote é
+`navtools_pi-1.0.11_flatpak-x86_64-25.08-x86_64.tar.gz`, para o
+`org.opencpn.OpenCPN` do Flathub na runtime
+`org.freedesktop.Platform` 25.08. Guarde o arquivo numa pasta da sua
+conta (a pasta pessoal serve). O sandbox do Flatpak não enxerga `/tmp`.
+O metadata declara alvo `flatpak-x86_64`, versão `25.08` e arquitetura
+`x86_64`.
+
+Os dois tarballs levam `lib/opencpn/libnavtools_pi.so`, os três SVG da
+barra em `share/opencpn/plugins/navtools_pi/data/` e os catálogos
+`pt_BR` e `pt`.
 
 ## Limitações
 

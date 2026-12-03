@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11 e das marcações gravadas do ERBL. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL e do empacotamento Linux do Plugin Manager. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -23,8 +23,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Plugin OpenCPN `navtools_pi`: uma régua paralela e um compasso náutico sobre a carta. Ver [1.0.0](#v100-plugin).
 - Build Windows Win32 para o OpenCPN 5.12 oficial, com o metadata que o Plugin Manager instala e o português da lista de plugins legível. Ver [1.0.1](#v101-win32). Substitui o alvo Windows x64 da publicação inicial.
 - Rótulos desenhados na carta na orientação certa, no OpenGL e no DC. Ver [1.0.2](#v102-rotulos).
-- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows. Ver [1.0.0, release](#v100-release).
-- Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. Ver [PR #5](#pr5-latest).
+- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows e, desde o pedido do empacotamento Linux, os tarballs Ubuntu e Flatpak. Ver [1.0.0, release](#v100-release) e [Linux, fase 1](#linux-fase1).
+- Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows e os tarballs Linux. Ver [PR #5](#pr5-latest) e [Linux, fase 1](#linux-fase1).
 - Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
 - Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
 - Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
@@ -41,6 +41,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Os textos da interface que nomeiam a régua levam **(EBL)** e os que nomeiam o compasso levam **(VRM)**, em inglês e em português. Ver [1.0.11, siglas](#v111-siglas).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
 - Gravar a marcação atual do ERBL na carta, em cinza claro, fixa em latitude e longitude, com o gerenciador lateral das marcações salvas. Ver [marcações gravadas](#lapis).
+- Tarballs Linux do Plugin Manager, instaláveis por **Opções → Plugins → Importar plugin**: Ubuntu 24.04 (`ubuntu-x86_64` / `24.04` / `x86_64`) e Flatpak oficial (`flatpak-x86_64` / `25.08` / `x86_64`). Ver [Linux, fase 1](#linux-fase1).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -79,7 +80,7 @@ O arraste descrito na 1.0.0 (mover pela linha, pela cruz ou pela circunferência
 - Publicar ou atualizar a release quando o workflow roda em `push` na `main`, em tag `v*` ou em `workflow_dispatch`. Em `pull_request` a release não muda.
 - Tag `v*`: cria ou atualiza a release com o nome da tag, sem mexer nas outras releases.
 - `push` na `main` ou `workflow_dispatch`: cria ou atualiza a release contínua de tag `latest` e substitui os assets pela compilação mais recente da `main`.
-- O upload de artefato do Actions continua, inclusive nos pull requests.
+- O upload de artefato do Actions continua, inclusive nos pull requests. A partir do [empacotamento Linux](#linux-fase1), a release também leva os tarballs Ubuntu e Flatpak; a DLL e o tarball Windows continuam.
 - O README aponta o download para a aba Releases: `https://github.com/linuzz/rullercompass_pi/releases`.
 
 <a id="v101-win32"></a>
@@ -117,7 +118,7 @@ O que permanece:
 **Pedido:** na release contínua `latest`, os `.tar.gz` de versões anteriores se acumulavam (`navtools_pi-1.0.0_…`, `navtools_pi-1.0.1_…`, `navtools_pi-1.0.2_…` juntos), porque o upload só substitui arquivos com o mesmo nome.
 
 - Antes de publicar a release `latest`, o workflow remove os assets antigos que não fazem parte do build atual.
-- Depois da publicação, a `latest` mostra apenas a versão mais recente: `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz` e `navtools_pi.dll`.
+- Depois da publicação, a `latest` mostra apenas a versão mais recente. Na época deste pedido isso era `navtools_pi-<versão>_msvc-wx32-10-x86.tar.gz` e `navtools_pi.dll`. O conjunto de arquivos foi **ampliado** pelo [empacotamento Linux](#linux-fase1): entram também os tarballs Ubuntu e Flatpak dessa compilação. A limpeza não muda. O que não saiu do build atual sai da `latest`.
 - Tags `v*` continuam só criando ou atualizando a release daquela tag, sem mexer nas outras.
 
 <a id="v103-acoplar"></a>
@@ -396,6 +397,23 @@ Gerenciador, no próprio `NavToolsPanel`, aberto para o lado por **Show markings
 - A lista mostra nome ou observação, marcação, raio e horário em UTC (`YYYY-MM-DD HH:MM UTC`), com ponto decimal.
 - Cada marcação pode ser mostrada ou ocultada sozinha, ter o nome editado, e ser apagada. **Delete all** (**Apagar todas**) esvazia a lista. O contador dos nomes `ERBL N` não recomeça do 1.
 - **Center chart** (**Centralizar carta**) leva a carta à marcação, pela `CanvasJumpToPosition` (ou `JumpToPosition`), mantendo a escala atual. O ponto é o centro do VRM, a âncora quando só há EBL, ou o meio entre o centro e o pé quando os dois estão separados.
+
+<a id="linux-fase1"></a>
+
+### Linux, fase 1 — tarball do Plugin Manager
+
+**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`, nem o desenho, o arraste, o snap, a trava, o CENT, o menu, os números, o ícone ERBL nem as marcações gravadas. O `metadata.xml` do Windows continua em Windows-1252, como na [1.0.1](#v101-win32). O catálogo `share/locale/<idioma>/LC_MESSAGES/` ao lado de `lib/opencpn/libnavtools_pi.so` continua o da [1.0.9](#v109-i18n).
+
+**Pedido:** deixar os tarballs Linux prontos para instalação direta em **Opções → Plugins → Importar plugin**, no Ubuntu nativo e no Flatpak.
+
+- `NAVTOOLS_TARGET`, `NAVTOOLS_TARGET_VERSION` e `NAVTOOLS_TARGET_ARCH` são variáveis CMake. O padrão do Ubuntu nativo é `ubuntu-x86_64` / `24.04` / `x86_64`. O OpenCPN 5.12.4 grava `PKG_TARGET` como `ubuntu-` mais a arquitetura; o infixo `-wx32` só é acrescentado no Ubuntu 22.04, e um metadata `ubuntu-wx32-x86_64` seria recusado na importação do 24.04. O build Flatpak sobrescreve o trio.
+- O `metadata.xml` do tarball Linux sai em UTF-8, a partir de `cmake/metadata.xml.in`, com `target`, `target-version`, `target-arch` e a `tarball-url` do arquivo real na release `latest`.
+- O tarball leva `lib/opencpn/libnavtools_pi.so`, os três SVG da barra em `share/opencpn/plugins/navtools_pi/data/` e os `.mo` de `pt_BR` e `pt`.
+- O nome é `navtools_pi-<versão>_<alvo>-<versão-do-alvo>-<arquitetura>.tar.gz`.
+- `cmake/check_linux_tarball.py` confere o metadata UTF-8, o `.so` com `create_pi` e `destroy_pi`, os três SVG e os dois catálogos.
+- O job **Testes e plugin .so** compila, testa, empacota e valida o tarball Ubuntu e o sobe como artefato. O job **DLL Win32 e testes** não muda de nome nem de binário.
+- O Flatpak é compilado dentro do `org.opencpn.OpenCPN` do Flathub, na runtime `org.freedesktop.Platform` **25.08** (o app publicado é o OpenCPN 5.14.2). O alvo é `flatpak-x86_64` / `25.08` / `x86_64`. A runtime 24.08 era a do OpenCPN 5.12; o Plugin Manager compara a versão major e recusa um tarball 24.08 nesse app. O `.so` liga em `libwx_gtk3u_core-3.2.so.0` e `libwx_baseu-3.2.so.0`, as bibliotecas desse OpenCPN. O job valida o tarball e o sobe como artefato.
+- A release `latest` e as tags `v*` publicam os dois tarballs Linux junto com `navtools_pi.dll` e o tarball Windows. Em pull request a release não muda. A limpeza da `latest` continua a do [PR #5](#pr5-latest), agora com os arquivos Linux no conjunto que permanece.
 
 <a id="este-log"></a>
 

@@ -4,6 +4,9 @@
 // símbolos do OpenCPN são importados de opencpn.exe; create_pi continua
 // exportado à parte, em navtools_pi.cpp.
 
+// O gcc da runtime Flatpak 25.08 não inclui <cstdint> por baixo do wx.
+// ocpn_plugin.h usa uint64_t e uint8_t.
+#include <cstdint>
 #include <wx/list.h>
 
 #if defined(__WXMSW__)

@@ -99,116 +99,6 @@ jobs:
             build/Release/navtools_pi.dll
           if-no-files-found: error
 
-      # Push na main e workflow_dispatch atualizam a tag contínua `latest`.
-      # Tag v* publica a própria tag. Pull request não chega aqui.
-      - name: Apontar a tag latest para este commit
-        if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'tag')
-        shell: pwsh
-        run: git push origin "${env:GITHUB_SHA}:refs/tags/latest" --force
-
-      # A release `latest` é sempre a mesma tag. O upload seguinte só
-      # sobrescreve assets com o mesmo nome, então tarballs de versões
-      # anteriores ficariam acumulados. Apaga o que não saiu deste build.
-      # Tag v* não entra aqui e segue só criando ou atualizando a própria release.
-      - name: Remover assets antigos da release latest
-        if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'tag')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_PROMPT_DISABLED: "1"
-          GH_NO_UPDATE_NOTIFIER: "1"
-        run: |
-          $ErrorActionPreference = "Continue"
-          $PSNativeCommandUseErrorActionPreference = $false
-          $repo = $env:GITHUB_REPOSITORY
-
-          $keep = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-          $dll = Join-Path "build" (Join-Path "Release" "navtools_pi.dll")
-          if (-not (Test-Path -LiteralPath $dll)) {
-            throw "navtools_pi.dll do build atual nao encontrado."
-          }
-          [void]$keep.Add((Split-Path -Leaf $dll))
-
-          $tarballs = @(Get-ChildItem -Path "build" -Filter "navtools_pi-*.tar.gz" -File)
-          if ($tarballs.Count -eq 0) {
-            throw "Tarball navtools_pi-*.tar.gz do build atual nao encontrado."
-          }
-          foreach ($tarball in $tarballs) {
-            [void]$keep.Add($tarball.Name)
-          }
-          Write-Host ("Assets deste build: " + (($keep | Sort-Object) -join ", "))
-
-          $view = @(& gh release view latest --repo $repo --json tagName,assets 2>&1)
-          $viewCode = $LASTEXITCODE
-          $viewErr = @(
-            $view |
-              Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } |
-              ForEach-Object { $_.ToString() }
-          ) -join "`n"
-          if ($viewCode -ne 0) {
-            if ($viewErr -match "release not found") {
-              Write-Host "Release latest ainda nao existe; nada a remover."
-              exit 0
-            }
-            if ($viewErr) { Write-Host $viewErr }
-            throw "Falha ao listar os assets da release latest."
-          }
-
-          $viewOut = @(
-            $view |
-              Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } |
-              ForEach-Object { "$_" }
-          ) -join "`n"
-          $release = $viewOut | ConvertFrom-Json
-          if ($release.tagName -ne "latest") {
-            throw "gh release view latest devolveu a tag '$($release.tagName)' em vez de latest."
-          }
-
-          foreach ($asset in @($release.assets)) {
-            $name = [string]$asset.name
-            if ([string]::IsNullOrWhiteSpace($name)) { continue }
-            if ($keep.Contains($name)) {
-              Write-Host "Mantendo asset do build atual: $name"
-              continue
-            }
-            Write-Host "Removendo asset antigo: $name"
-            & gh release delete-asset latest $name --repo $repo -y
-            if ($LASTEXITCODE -ne 0) {
-              throw "Falha ao remover o asset '$name' da release latest."
-            }
-          }
-
-      - name: Publicar GitHub Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'latest' }}
-          name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'Latest Windows Win32 build' }}
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          files: |
-            build/Release/navtools_pi.dll
-            build/navtools_pi-*.tar.gz
-          body: |
-            Binários Windows Win32 do NavTools para o OpenCPN 5.12.
-
-            O instalador oficial do OpenCPN 5.12.4 é 32 bits e fica em
-            `C:\Program Files (x86)\OpenCPN\`. A DLL é Win32 e liga com
-            `wxmsw32u_core_vc14x.dll` e `wxbase32u_vc14x.dll`.
-
-            - `navtools_pi.dll` — copiar para a pasta `plugins` do OpenCPN
-            - `navtools_pi-*.tar.gz` — importar em **Opções → Plugins → Importar plugin**
-
-            Antes de instalar por cima de uma tentativa anterior, feche o OpenCPN
-            e apague `navtools_pi.dll` antiga em
-            `C:\Program Files (x86)\OpenCPN\plugins\` e em
-            `%LOCALAPPDATA%\opencpn\plugins\`.
-
-            Commit: ${{ github.sha }}
-            Ref: `${{ github.ref_name }}`
-
   linux:
     name: Testes e plugin .so
     runs-on: ubuntu-24.04
@@ -223,7 +113,10 @@ jobs:
 
       - name: Compilar
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DNAVTOOLS_TARGET=ubuntu-x86_64 \
+            -DNAVTOOLS_TARGET_VERSION=24.04 \
+            -DNAVTOOLS_TARGET_ARCH=x86_64
           cmake --build build -j
           cmake --build build --target package_plugin
 
@@ -232,9 +125,160 @@ jobs:
           ctest --test-dir build --output-on-failure
           python3 tests/test_metadata_encoding.py
           python3 tests/test_i18n.py
-          python3 cmake/check_linux_tarball.py build/navtools_pi-*_linux.tar.gz
+          python3 cmake/check_linux_tarball.py build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
 
       - name: Conferir create_pi
         run: |
           test -f build/libnavtools_pi.so
-          nm -D build/libnavtools_pi.so | grep -E "create_pi|destroy_pi"
+          nm -D --defined-only build/libnavtools_pi.so | grep -E 'create_pi$|destroy_pi$'
+
+      - name: Artefato tarball Ubuntu
+        uses: actions/upload-artifact@v4
+        with:
+          name: navtools_pi-linux-ubuntu
+          path: build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
+          if-no-files-found: error
+
+  linux-flatpak:
+    name: Tarball Flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak flatpak-builder binutils ca-certificates python3
+
+      - name: Compilar e empacotar
+        run: bash ci/build-flatpak-tarball.sh
+
+      - name: Validar tarball
+        run: python3 cmake/check_linux_tarball.py build/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz
+
+      - name: Artefato tarball Flatpak
+        uses: actions/upload-artifact@v4
+        with:
+          name: navtools_pi-linux-flatpak
+          path: build/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz
+          if-no-files-found: error
+
+  # Os três builds sobem artefato também em pull request. A release só
+  # muda fora de pull request, quando a DLL Win32 e os dois tarballs Linux
+  # já existem. A limpeza da tag `latest` continua antes do upload.
+  release:
+    name: Publicar release
+    needs: [windows-win32, linux, linux-flatpak]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Baixar os artefatos
+        uses: actions/download-artifact@v4
+        with:
+          pattern: navtools_pi-*
+          path: artifacts
+          merge-multiple: false
+
+      - name: Reunir DLL e tarballs
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find artifacts -type f \( -name 'navtools_pi.dll' -o -name 'navtools_pi-*.tar.gz' \) -exec cp -t release {} +
+          ls -l release
+          test -f release/navtools_pi.dll
+          compgen -G 'release/navtools_pi-*_msvc-wx32-10-x86.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz' >/dev/null
+
+      - name: Apontar a tag latest para este commit
+        if: github.event_name != 'push' || github.ref_type != 'tag'
+        run: git push origin "${GITHUB_SHA}:refs/tags/latest" --force
+
+      - name: Remover assets antigos da release latest
+        if: github.event_name != 'push' || github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_NO_UPDATE_NOTIFIER: "1"
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          keep="$(find release -maxdepth 1 -type f \( -name 'navtools_pi.dll' -o -name 'navtools_pi-*.tar.gz' \) -printf '%f\n' | sort)"
+          if [ -z "${keep}" ]; then
+            echo "Nenhum arquivo do build atual." >&2
+            exit 1
+          fi
+          echo "Assets deste build: $(echo "${keep}" | paste -sd ', ' -)"
+          err="$(mktemp)"
+          if ! view="$(gh release view latest --repo "${repo}" --json tagName,assets 2>"${err}")"; then
+            if grep -q "release not found" "${err}"; then
+              echo "Release latest ainda nao existe; nada a remover."
+              exit 0
+            fi
+            cat "${err}" >&2
+            echo "Falha ao listar os assets da release latest." >&2
+            exit 1
+          fi
+          VIEW="${view}" KEEP="${keep}" REPO="${repo}" python3 - <<'PY'
+          import json, os, subprocess, sys
+          release = json.loads(os.environ["VIEW"])
+          if release.get("tagName") != "latest":
+              sys.exit("gh release view latest devolveu a tag %r em vez de latest." % release.get("tagName"))
+          keep = {line for line in os.environ["KEEP"].splitlines() if line}
+          repo = os.environ["REPO"]
+          for asset in release.get("assets") or []:
+              name = asset.get("name") or ""
+              if not name.strip():
+                  continue
+              if name in keep:
+                  print("Mantendo asset do build atual: %s" % name)
+                  continue
+              print("Removendo asset antigo: %s" % name)
+              subprocess.run(
+                  ["gh", "release", "delete-asset", "latest", name, "--repo", repo, "-y"],
+                  check=True,
+              )
+          PY
+
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'latest' }}
+          name: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && github.ref_name || 'Latest Windows Win32 build' }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            release/navtools_pi.dll
+            release/navtools_pi-*.tar.gz
+          body: |
+            Binários do NavTools para o OpenCPN.
+
+            Windows Win32, para o instalador oficial do OpenCPN 5.12.4
+            (`C:\Program Files (x86)\OpenCPN\`, `wxmsw32u_core_vc14x.dll`
+            e `wxbase32u_vc14x.dll`):
+
+            - `navtools_pi.dll`
+            - `navtools_pi-*_msvc-wx32-10-x86.tar.gz`
+
+            Linux, para importar em **Opções → Plugins → Importar plugin**:
+
+            - `navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz` — Ubuntu 24.04 nativo, wxWidgets 3.2
+            - `navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz` — Flatpak oficial (`org.freedesktop.Platform` 25.08)
+
+            Antes de instalar por cima de uma tentativa anterior no Windows, feche o OpenCPN
+            e apague `navtools_pi.dll` antiga em
+            `C:\Program Files (x86)\OpenCPN\plugins\` e em
+            `%LOCALAPPDATA%\opencpn\plugins\`.
+
+            Commit: ${{ github.sha }}
+            Ref: `${{ github.ref_name }}`
