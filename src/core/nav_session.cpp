@@ -37,22 +37,8 @@ std::string Trim(std::string text) {
 bool ParseFlag(const std::string& text) { return Trim(text) == "1"; }
 
 double ParseDouble(const std::string& text, double fallback) {
-    std::string normalized = Trim(text);
-    if (normalized.empty()) {
-        return fallback;
-    }
-    if (normalized.find('.') == std::string::npos) {
-        std::replace(normalized.begin(), normalized.end(), ',', '.');
-    }
-    char* end = nullptr;
-    const double value = std::strtod(normalized.c_str(), &end);
-    if (end == normalized.c_str() || !std::isfinite(value)) {
-        return fallback;
-    }
-    while (*end == ' ' || *end == '\t') {
-        ++end;
-    }
-    if (*end != '\0') {
+    double value = 0.0;
+    if (!ParseFlexibleDecimal(text, value)) {
         return fallback;
     }
     return value;
@@ -96,6 +82,118 @@ bool FinitePoint(LatLon point) { return std::isfinite(point.lat) && std::isfinit
 
 }  // namespace
 
+namespace {
+
+bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+
+int CountChar(const std::string& text, char needle) {
+    int count = 0;
+    for (char c : text) {
+        if (c == needle) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+}  // namespace
+
+std::string DecimalTextForSeparator(const std::string& text, char accepted) {
+    if (accepted != '.' && accepted != ',') {
+        accepted = '.';
+    }
+    const std::string trimmed = Trim(text);
+    if (trimmed.empty()) {
+        return {};
+    }
+    const int dots = CountChar(trimmed, '.');
+    const int commas = CountChar(trimmed, ',');
+    if (dots == 0 && commas == 0) {
+        return trimmed;
+    }
+    // Dois pontos, ou duas vírgulas, sem o outro separador: não é um decimal só.
+    if ((dots > 1 && commas == 0) || (commas > 1 && dots == 0)) {
+        return trimmed;
+    }
+
+    size_t i = 0;
+    std::string sign;
+    if (trimmed[i] == '+' || trimmed[i] == '-') {
+        sign.assign(1, trimmed[i]);
+        ++i;
+    }
+    const size_t last_dot = trimmed.rfind('.');
+    const size_t last_comma = trimmed.rfind(',');
+    const size_t decimal_at = last_dot == std::string::npos ? last_comma
+                             : last_comma == std::string::npos ? last_dot
+                                                                : std::max(last_dot, last_comma);
+
+    std::string mantissa;
+    bool saw_digit = false;
+    for (; i < trimmed.size(); ++i) {
+        const char c = trimmed[i];
+        if (IsDigit(c)) {
+            mantissa.push_back(c);
+            saw_digit = true;
+            continue;
+        }
+        if ((c == '.' || c == ',') && i == decimal_at) {
+            mantissa.push_back(accepted);
+            continue;
+        }
+        if (c == '.' || c == ',') {
+            continue;
+        }
+        break;
+    }
+    if (!saw_digit && mantissa.empty()) {
+        return trimmed;
+    }
+
+    std::string exponent;
+    if (i < trimmed.size() && (trimmed[i] == 'e' || trimmed[i] == 'E')) {
+        const size_t exp_at = i;
+        ++i;
+        if (i < trimmed.size() && (trimmed[i] == '+' || trimmed[i] == '-')) {
+            ++i;
+        }
+        const size_t digits_at = i;
+        while (i < trimmed.size() && IsDigit(trimmed[i])) {
+            ++i;
+        }
+        if (i != trimmed.size()) {
+            return trimmed;
+        }
+        exponent = "e";
+        exponent += trimmed.substr(exp_at + 1, digits_at - (exp_at + 1));
+        exponent += trimmed.substr(digits_at);
+    }
+    if (i != trimmed.size()) {
+        return trimmed;
+    }
+    return sign + mantissa + exponent;
+}
+
+bool ParseFlexibleDecimal(const std::string& text, double& value) {
+    const std::string canonical = DecimalTextForSeparator(text, '.');
+    if (canonical.empty()) {
+        return false;
+    }
+    char* end = nullptr;
+    const double parsed = std::strtod(canonical.c_str(), &end);
+    if (end == canonical.c_str() || !std::isfinite(parsed)) {
+        return false;
+    }
+    while (*end == ' ' || *end == '\t') {
+        ++end;
+    }
+    if (*end != '\0') {
+        return false;
+    }
+    value = parsed;
+    return true;
+}
+
 ConfigValues ExportPluginSettings(const ToolSession& tools) {
     ConfigValues values;
     values["RulerEnabled"] = Flag(tools.ruler_enabled);
@@ -113,6 +211,7 @@ ConfigValues ExportPluginSettings(const ToolSession& tools) {
     values["PanelOpen"] = Flag(tools.panel_open);
     values["KeepTogether"] = Flag(tools.keep_together);
     values["SnapEnabled"] = Flag(tools.snap_enabled);
+    values["AdjustOnDrag"] = Flag(tools.adjust_on_drag);
     return values;
 }
 
@@ -164,6 +263,9 @@ ToolSession ImportPluginSettings(const ConfigValues& values) {
     }
     if (const std::string* text = Find(values, "SnapEnabled")) {
         tools.snap_enabled = ParseFlag(*text);
+    }
+    if (const std::string* text = Find(values, "AdjustOnDrag")) {
+        tools.adjust_on_drag = ParseFlag(*text);
     }
     return tools;
 }
@@ -269,6 +371,27 @@ void CenterCoupledTool(ToolSession& tools, DragTarget which, LatLon chart_center
         tools.compass_placed = true;
         tools.compass_enabled = true;
     }
+}
+
+DragFeedback ApplyDragMotion(ToolSession& tools, DragTarget target, bool alt_down, const DragSample& sample) {
+    switch (DragMotionFor(target, alt_down, tools.adjust_on_drag)) {
+        case DragMotion::MoveRuler:
+            DragCoupledAnchor(tools, DragTarget::Ruler, sample.moved_ll);
+            return DragFeedback::Moved;
+        case DragMotion::MoveCompass:
+            DragCoupledAnchor(tools, DragTarget::CompassCenter, sample.moved_ll);
+            return DragFeedback::Moved;
+        case DragMotion::AdjustRadius:
+            SetCompassRadius(tools, RadiusAfterRingDrag(sample.grab_radius_nm, sample.grab_distance_nm, sample.pointer_distance_nm));
+            return DragFeedback::Radius;
+        case DragMotion::AdjustBearing:
+            tools.ruler_bearing_deg =
+                BearingAfterLineDrag(tools.ruler_bearing_deg, sample.anchor_px, sample.pointer_px, sample.rotation_rad);
+            return DragFeedback::Bearing;
+        case DragMotion::None:
+            return DragFeedback::None;
+    }
+    return DragFeedback::None;
 }
 
 bool CenterChartDividersHere(ToolSession& tools, LatLon click) {

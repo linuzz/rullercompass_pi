@@ -224,6 +224,53 @@ Vec2 ScreenDirectionFromTrueBearing(double bearing_deg, double rotation_rad) {
     return direction * (1.0 / length);
 }
 
+bool TrueBearingFromScreenPoint(Vec2 anchor_px, Vec2 pointer_px, double rotation_rad, double& out_bearing_deg, double min_px) {
+    if (!std::isfinite(anchor_px.x) || !std::isfinite(anchor_px.y) || !std::isfinite(pointer_px.x) ||
+        !std::isfinite(pointer_px.y) || !std::isfinite(rotation_rad)) {
+        return false;
+    }
+    const double dx = pointer_px.x - anchor_px.x;
+    const double dy = pointer_px.y - anchor_px.y;
+    const double distance = std::hypot(dx, dy);
+    const double limit = std::isfinite(min_px) && min_px > 0.0 ? min_px : 0.0;
+    if (distance < limit || distance < 1e-9) {
+        return false;
+    }
+    const double c = std::cos(rotation_rad);
+    const double s = std::sin(rotation_rad);
+    const double east = dx * c + dy * s;
+    const double north = dx * s - dy * c;
+    out_bearing_deg = NormalizeBearing(Degrees(std::atan2(east, north)));
+    return true;
+}
+
+namespace {
+
+double SignedBearingDelta(double from_deg, double to_deg) {
+    double delta = NormalizeBearing(to_deg) - NormalizeBearing(from_deg);
+    if (delta > 180.0) {
+        delta -= 360.0;
+    } else if (delta <= -180.0) {
+        delta += 360.0;
+    }
+    return delta;
+}
+
+}  // namespace
+
+double BearingAfterLineDrag(double previous_bearing_deg, Vec2 anchor_px, Vec2 pointer_px, double rotation_rad, double min_px) {
+    const double previous = NormalizeBearing(previous_bearing_deg);
+    double candidate = 0.0;
+    if (!TrueBearingFromScreenPoint(anchor_px, pointer_px, rotation_rad, candidate, min_px)) {
+        return previous;
+    }
+    const double reciprocal = NormalizeBearing(candidate + 180.0);
+    if (std::abs(SignedBearingDelta(previous, reciprocal)) < std::abs(SignedBearingDelta(previous, candidate))) {
+        return reciprocal;
+    }
+    return candidate;
+}
+
 bool ClipInfiniteLine(Vec2 point, Vec2 direction, RectD rect, Vec2& out_a, Vec2& out_b) {
     const double length = std::hypot(direction.x, direction.y);
     if (length < 1e-15 || !(rect.xmax > rect.xmin) || !(rect.ymax > rect.ymin)) {
@@ -499,23 +546,8 @@ OverlayModel BuildOverlay(const ToolState& tools, const ViewFrame& view, const P
 
     if (tools.ruler_enabled) {
         const double bearing = NormalizeBearing(tools.ruler_bearing_deg);
-        double sample_nm = 10.0;
-        if (view.view_scale_ppm > 0.0) {
-            sample_nm = std::clamp(PixelSpanToNm(80.0, view.view_scale_ppm), 0.02, 400.0);
-        }
-        LatLon sample = RhumbDestination(tools.ruler_anchor, bearing, sample_nm);
-        for (int guard = 0; guard < 6 && std::abs(NormalizeLongitude(sample.lon - tools.ruler_anchor.lon)) > 20.0 &&
-                            sample_nm > 0.02;
-             ++guard) {
-            sample_nm *= 0.25;
-            sample = RhumbDestination(tools.ruler_anchor, bearing, sample_nm);
-        }
         const Vec2 anchor_px = project(tools.ruler_anchor);
-        const Vec2 sample_px = project(sample);
-        Vec2 direction = sample_px - anchor_px;
-        if (std::hypot(direction.x, direction.y) < 1.0) {
-            direction = ScreenDirectionFromTrueBearing(bearing, view.rotation_rad);
-        }
+        const Vec2 direction = ScreenDirectionFromTrueBearing(bearing, view.rotation_rad);
         Vec2 a;
         Vec2 b;
         if (ClipInfiniteLine(anchor_px, direction, view.bounds, a, b)) {
@@ -745,23 +777,9 @@ OffsetSnap ChooseSnapOffset(double proposed_offset, double min_side, double max_
 }
 
 Vec2 BearingScreenDirection(LatLon origin, double bearing_deg, double rotation_rad, const Projector& project) {
-    const double bearing = NormalizeBearing(bearing_deg);
-    const Vec2 fallback = ScreenDirectionFromTrueBearing(bearing, rotation_rad);
-    if (!project || !std::isfinite(origin.lat) || !std::isfinite(origin.lon)) {
-        return fallback;
-    }
-    double sample_nm = 2.0;
-    LatLon sample = RhumbDestination(origin, bearing, sample_nm);
-    for (int guard = 0; guard < 6 && std::abs(NormalizeLongitude(sample.lon - origin.lon)) > 20.0 && sample_nm > 0.02; ++guard) {
-        sample_nm *= 0.25;
-        sample = RhumbDestination(origin, bearing, sample_nm);
-    }
-    const Vec2 delta = project(sample) - project(origin);
-    const double length = std::hypot(delta.x, delta.y);
-    if (length < 1.0) {
-        return fallback;
-    }
-    return delta * (1.0 / length);
+    (void)origin;
+    (void)project;
+    return ScreenDirectionFromTrueBearing(bearing_deg, rotation_rad);
 }
 
 namespace {

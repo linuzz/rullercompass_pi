@@ -1011,6 +1011,383 @@ void TestSnap() {
     EXPECT(!ImportPluginSettings(snap_off).snap_enabled);
 }
 
+double Cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
+
+void TestRulerDirectionStableAtZoom() {
+    MercatorView view;
+    view.center = {41.2, -71.05};
+    view.width = 1000;
+    view.height = 800;
+    view.rotation_rad = 0.35;
+    const LatLon anchor{view.center.lat + 0.00005, view.center.lon + 0.00004};
+    const double bearings[] = {0.0, 20.0, 90.0, 233.4};
+    const double scales[] = {0.0002, 0.01, 0.04, 0.25, 1.0, 4.0, 20.0};
+    for (double bearing : bearings) {
+        ToolState tools;
+        tools.ruler_enabled = true;
+        tools.ruler_bearing_deg = bearing;
+        tools.ruler_anchor = anchor;
+        Vec2 first_dir{};
+        bool have_first = false;
+        for (double scale : scales) {
+            view.view_scale_ppm = scale;
+            auto integer_project = [&](LatLon ll) {
+                const Vec2 pixel = view.Project(ll);
+                return Vec2{std::round(pixel.x), std::round(pixel.y)};
+            };
+            const OverlayModel model = BuildOverlay(tools, view.Frame(), integer_project);
+            EXPECT(model.ruler_visible);
+            const Vec2 along = model.ruler_b - model.ruler_a;
+            const double length = std::hypot(along.x, along.y);
+            EXPECT(length > 1.0);
+            const Vec2 dir = along * (1.0 / length);
+            const Vec2 expect = ScreenDirectionFromTrueBearing(bearing, view.rotation_rad);
+            EXPECT(std::fabs(Cross(dir, expect)) < 1e-9);
+            EXPECT(std::fabs(Dot(dir, expect)) > 1.0 - 1e-9);
+            const Vec2 anchor_px = integer_project(anchor);
+            EXPECT(view.Frame().bounds.Contains(anchor_px));
+            EXPECT(DistancePointToSegment(anchor_px, model.ruler_a, model.ruler_b) < 1e-4);
+            if (!have_first) {
+                first_dir = dir;
+                have_first = true;
+            } else {
+                EXPECT(std::fabs(Dot(dir, first_dir)) > 1.0 - 1e-9);
+            }
+        }
+    }
+
+    view.view_scale_ppm = 0.5;
+    view.rotation_rad = -0.4;
+    ToolState offset;
+    offset.ruler_enabled = true;
+    offset.ruler_bearing_deg = 37.0;
+    offset.ruler_anchor = view.Unproject({180.4, 640.7});
+    auto integer_project = [&](LatLon ll) {
+        const Vec2 pixel = view.Project(ll);
+        return Vec2{std::round(pixel.x), std::round(pixel.y)};
+    };
+    const OverlayModel far = BuildOverlay(offset, view.Frame(), integer_project);
+    EXPECT(far.ruler_visible);
+    const Vec2 far_along = far.ruler_b - far.ruler_a;
+    const double far_len = std::hypot(far_along.x, far_along.y);
+    const Vec2 far_dir = far_along * (1.0 / far_len);
+    const Vec2 far_expect = ScreenDirectionFromTrueBearing(37.0, view.rotation_rad);
+    EXPECT(std::fabs(Cross(far_dir, far_expect)) < 1e-9);
+    const Vec2 far_anchor = integer_project(offset.ruler_anchor);
+    EXPECT(DistancePointToSegment(far_anchor, far.ruler_a, far.ruler_b) < 1e-4);
+
+    const LatLon origin{10.0, 20.0};
+    auto chord = [&](LatLon ll) {
+        if (std::fabs(ll.lat - origin.lat) < 1e-8 && std::fabs(NormalizeLongitude(ll.lon - origin.lon)) < 1e-8) {
+            return Vec2{10.0, 10.0};
+        }
+        return Vec2{90.0, 11.0};
+    };
+    MercatorView box;
+    box.width = 200;
+    box.height = 200;
+    box.view_scale_ppm = 1.0;
+    ToolState north;
+    north.ruler_enabled = true;
+    north.ruler_anchor = origin;
+    north.ruler_bearing_deg = 0.0;
+    const OverlayModel upright = BuildOverlay(north, box.Frame(), chord);
+    EXPECT(upright.ruler_visible);
+    EXPECT_NEAR(upright.ruler_a.x, 10.0, 1e-6);
+    EXPECT_NEAR(upright.ruler_b.x, 10.0, 1e-6);
+    EXPECT(std::fabs(upright.ruler_a.y - upright.ruler_b.y) > 50.0);
+    const Vec2 snap = BearingScreenDirection(origin, 0.0, 0.0, chord);
+    const Vec2 north_dir = ScreenDirectionFromTrueBearing(0.0, 0.0);
+    EXPECT_NEAR(snap.x, north_dir.x, 1e-12);
+    EXPECT_NEAR(snap.y, north_dir.y, 1e-12);
+
+    const double rotations[] = {0.0, 0.4, -1.1, kPi / 2.0};
+    const double more_bearings[] = {0.0, 37.0, 90.0, 233.0, 359.0};
+    for (double rotation : rotations) {
+        for (double bearing : more_bearings) {
+            const Vec2 got = BearingScreenDirection(origin, bearing, rotation, chord);
+            const Vec2 want = ScreenDirectionFromTrueBearing(bearing, rotation);
+            EXPECT_NEAR(got.x, want.x, 1e-12);
+            EXPECT_NEAR(got.y, want.y, 1e-12);
+        }
+    }
+}
+
+void TestPointerDragModes() {
+    EXPECT(DragMotionFor(DragTarget::Ruler, false, false) == DragMotion::MoveRuler);
+    EXPECT(DragMotionFor(DragTarget::Ruler, true, false) == DragMotion::AdjustBearing);
+    EXPECT(DragMotionFor(DragTarget::Ruler, false, true) == DragMotion::AdjustBearing);
+    EXPECT(DragMotionFor(DragTarget::Ruler, true, true) == DragMotion::AdjustBearing);
+    EXPECT(DragMotionFor(DragTarget::CompassRing, false, false) == DragMotion::MoveCompass);
+    EXPECT(DragMotionFor(DragTarget::CompassRing, true, false) == DragMotion::AdjustRadius);
+    EXPECT(DragMotionFor(DragTarget::CompassRing, false, true) == DragMotion::AdjustRadius);
+    EXPECT(DragMotionFor(DragTarget::CompassCenter, false, false) == DragMotion::MoveCompass);
+    EXPECT(DragMotionFor(DragTarget::CompassCenter, true, true) == DragMotion::MoveCompass);
+    EXPECT(DragMotionFor(DragTarget::None, true, true) == DragMotion::None);
+
+    MercatorView view;
+    view.center = {20.0, -15.0};
+    view.width = 800;
+    view.height = 600;
+    view.view_scale_ppm = 2.0 / kMetersPerNauticalMile;
+    view.rotation_rad = 0.0;
+    auto project = [&](LatLon ll) { return view.Project(ll); };
+    auto unproject = [&](Vec2 px) { return view.Unproject(px); };
+
+    ToolSession linked;
+    linked.ruler_enabled = true;
+    linked.compass_enabled = true;
+    linked.ruler_placed = true;
+    linked.compass_placed = true;
+    linked.keep_together = true;
+    linked.ruler_anchor = view.center;
+    linked.compass_center = view.center;
+    linked.ruler_bearing_deg = 233.0;
+    linked.compass_radius_nm = 2.0;
+
+    const Vec2 center_px = project(linked.compass_center);
+    const Vec2 grab = center_px + Vec2{30.0, -12.0};
+    const Vec2 mouse = grab + Vec2{18.0, 7.0};
+    DragSample move_ring;
+    move_ring.moved_ll = DragGeographicAnchor(linked.compass_center, grab, mouse, project, unproject);
+    move_ring.grab_radius_nm = linked.compass_radius_nm;
+    move_ring.grab_distance_nm = 2.1;
+    move_ring.pointer_distance_nm = 4.0;
+    move_ring.pointer_px = mouse;
+    move_ring.anchor_px = center_px;
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassRing, false, move_ring) == DragFeedback::Moved);
+    const Vec2 after = project(linked.compass_center);
+    EXPECT_NEAR(after.x, center_px.x + 18.0, 0.05);
+    EXPECT_NEAR(after.y, center_px.y + 7.0, 0.05);
+    EXPECT(std::hypot(after.x - mouse.x, after.y - mouse.y) > 20.0);
+    EXPECT_NEAR(linked.compass_radius_nm, 2.0, 1e-12);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+
+    SetKeepTogether(linked, false);
+    const LatLon ruler_left = linked.ruler_anchor;
+    const Vec2 compass_px = project(linked.compass_center);
+    const Vec2 grab_solo = compass_px + Vec2{-16.0, 9.0};
+    const Vec2 mouse_solo = grab_solo + Vec2{-10.0, 4.0};
+    DragSample solo;
+    solo.moved_ll = DragGeographicAnchor(linked.compass_center, grab_solo, mouse_solo, project, unproject);
+    solo.grab_radius_nm = linked.compass_radius_nm;
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassRing, false, solo) == DragFeedback::Moved);
+    EXPECT(NearLatLon(linked.ruler_anchor, ruler_left));
+    EXPECT(!NearLatLon(linked.compass_center, ruler_left));
+    EXPECT_NEAR(linked.compass_radius_nm, 2.0, 1e-12);
+    const Vec2 solo_px = project(linked.compass_center);
+    EXPECT_NEAR(solo_px.x, compass_px.x - 10.0, 0.05);
+    EXPECT_NEAR(solo_px.y, compass_px.y + 4.0, 0.05);
+
+    const LatLon held = linked.compass_center;
+    const LatLon ruler_held = linked.ruler_anchor;
+    DragSample resize;
+    resize.grab_radius_nm = linked.compass_radius_nm;
+    resize.grab_distance_nm = 2.0;
+    resize.pointer_distance_nm = 3.25;
+    resize.moved_ll = {50.0, 50.0};
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassRing, true, resize) == DragFeedback::Radius);
+    EXPECT_NEAR(linked.compass_radius_nm, 3.25, 1e-12);
+    EXPECT(NearLatLon(linked.compass_center, held));
+    EXPECT(NearLatLon(linked.ruler_anchor, ruler_held));
+
+    linked.adjust_on_drag = true;
+    DragSample resize_box;
+    resize_box.grab_radius_nm = linked.compass_radius_nm;
+    resize_box.grab_distance_nm = 3.25;
+    resize_box.pointer_distance_nm = 3.75;
+    resize_box.moved_ll = {80.0, 80.0};
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassRing, false, resize_box) == DragFeedback::Radius);
+    EXPECT_NEAR(linked.compass_radius_nm, 3.75, 1e-12);
+    EXPECT(NearLatLon(linked.compass_center, held));
+    EXPECT(NearLatLon(linked.ruler_anchor, ruler_held));
+    linked.adjust_on_drag = false;
+
+    const double bearing = linked.ruler_bearing_deg;
+    const Vec2 ruler_px = project(linked.ruler_anchor);
+    DragSample slide;
+    slide.moved_ll = DragGeographicAnchor(linked.ruler_anchor, ruler_px, ruler_px + Vec2{22.0, -9.0}, project, unproject);
+    slide.pointer_px = ruler_px + Vec2{80.0, 0.0};
+    slide.anchor_px = ruler_px;
+    EXPECT(ApplyDragMotion(linked, DragTarget::Ruler, false, slide) == DragFeedback::Moved);
+    EXPECT_NEAR(linked.ruler_bearing_deg, bearing, 1e-12);
+    const Vec2 slid = project(linked.ruler_anchor);
+    EXPECT_NEAR(slid.x, ruler_px.x + 22.0, 0.05);
+    EXPECT_NEAR(slid.y, ruler_px.y - 9.0, 0.05);
+    EXPECT(NearLatLon(linked.compass_center, held));
+
+    const LatLon pivot_ll = linked.ruler_anchor;
+    const Vec2 pivot = project(pivot_ll);
+    DragSample spin;
+    spin.anchor_px = pivot;
+    spin.pointer_px = pivot + Vec2{120.0, 0.0};
+    spin.rotation_rad = 0.0;
+    spin.moved_ll = {1.0, 1.0};
+    linked.ruler_bearing_deg = 10.0;
+    EXPECT(ApplyDragMotion(linked, DragTarget::Ruler, true, spin) == DragFeedback::Bearing);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 90.0, 1e-6);
+    EXPECT(NearLatLon(linked.ruler_anchor, pivot_ll));
+    EXPECT(NearLatLon(linked.compass_center, held));
+    EXPECT_NEAR(linked.compass_radius_nm, 3.75, 1e-12);
+
+    linked.adjust_on_drag = true;
+    linked.ruler_bearing_deg = 10.0;
+    DragSample turned;
+    turned.anchor_px = pivot;
+    turned.pointer_px = pivot + Vec2{120.0, 0.0};
+    turned.rotation_rad = kPi / 2.0;
+    turned.moved_ll = {4.0, 4.0};
+    EXPECT(ApplyDragMotion(linked, DragTarget::Ruler, false, turned) == DragFeedback::Bearing);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 0.0, 1e-6);
+    EXPECT(NearLatLon(linked.ruler_anchor, pivot_ll));
+    EXPECT(NearLatLon(linked.compass_center, held));
+
+    DragSample close;
+    close.anchor_px = pivot;
+    close.pointer_px = pivot + Vec2{1.5, -1.0};
+    close.rotation_rad = 0.3;
+    const double frozen = linked.ruler_bearing_deg;
+    EXPECT(ApplyDragMotion(linked, DragTarget::Ruler, true, close) == DragFeedback::Bearing);
+    EXPECT_NEAR(linked.ruler_bearing_deg, frozen, 1e-12);
+    EXPECT(NearLatLon(linked.ruler_anchor, pivot_ll));
+
+    DragSample reciprocal;
+    reciprocal.anchor_px = pivot;
+    reciprocal.pointer_px = pivot + Vec2{-100.0, 0.0};
+    reciprocal.rotation_rad = 0.0;
+    linked.ruler_bearing_deg = 90.0;
+    ApplyDragMotion(linked, DragTarget::Ruler, true, reciprocal);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 90.0, 1e-6);
+    EXPECT(NearLatLon(linked.ruler_anchor, pivot_ll));
+
+    double direct = 0.0;
+    EXPECT(TrueBearingFromScreenPoint(pivot, pivot + Vec2{40.0, -15.0}, 0.3, direct));
+    EXPECT_NEAR(BearingAfterLineDrag(direct, pivot, pivot + Vec2{40.0, -15.0}, 0.3), direct, 1e-9);
+    EXPECT(!TrueBearingFromScreenPoint(pivot, pivot + Vec2{1.0, 1.0}, 0.3, direct));
+
+    SetKeepTogether(linked, true);
+    const LatLon shared = linked.compass_center;
+    EXPECT(NearLatLon(linked.ruler_anchor, shared));
+    const Vec2 shared_px = project(shared);
+    DragSample coupled_spin;
+    coupled_spin.anchor_px = shared_px;
+    coupled_spin.pointer_px = shared_px + Vec2{0.0, -90.0};
+    coupled_spin.rotation_rad = 0.0;
+    coupled_spin.moved_ll = {9.0, 9.0};
+    linked.ruler_bearing_deg = 90.0;
+    linked.adjust_on_drag = false;
+    ApplyDragMotion(linked, DragTarget::Ruler, true, coupled_spin);
+    EXPECT_NEAR(linked.ruler_bearing_deg, 0.0, 1e-6);
+    EXPECT(NearLatLon(linked.ruler_anchor, shared));
+    EXPECT(NearLatLon(linked.compass_center, shared));
+
+    linked.adjust_on_drag = true;
+    const Vec2 before_center = project(linked.compass_center);
+    DragSample center;
+    center.moved_ll = DragGeographicAnchor(linked.compass_center, before_center, before_center + Vec2{14.0, 6.0}, project, unproject);
+    const double radius_now = linked.compass_radius_nm;
+    const double bearing_now = linked.ruler_bearing_deg;
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassCenter, true, center) == DragFeedback::Moved);
+    const Vec2 center_after = project(linked.compass_center);
+    EXPECT_NEAR(center_after.x, before_center.x + 14.0, 0.05);
+    EXPECT_NEAR(center_after.y, before_center.y + 6.0, 0.05);
+    EXPECT_NEAR(linked.compass_radius_nm, radius_now, 1e-12);
+    EXPECT_NEAR(linked.ruler_bearing_deg, bearing_now, 1e-12);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+
+    const Vec2 ring_grab = center_after + Vec2{24.0, -8.0};
+    const Vec2 ring_mouse = ring_grab + Vec2{-11.0, 5.0};
+    DragSample coupled_ring;
+    coupled_ring.moved_ll = DragGeographicAnchor(linked.compass_center, ring_grab, ring_mouse, project, unproject);
+    coupled_ring.grab_radius_nm = linked.compass_radius_nm;
+    coupled_ring.grab_distance_nm = linked.compass_radius_nm;
+    coupled_ring.pointer_distance_nm = linked.compass_radius_nm + 1.0;
+    linked.adjust_on_drag = false;
+    const double coupled_bearing = linked.ruler_bearing_deg;
+    EXPECT(ApplyDragMotion(linked, DragTarget::CompassRing, false, coupled_ring) == DragFeedback::Moved);
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+    EXPECT_NEAR(linked.compass_radius_nm, radius_now, 1e-12);
+    EXPECT_NEAR(linked.ruler_bearing_deg, coupled_bearing, 1e-12);
+    const Vec2 coupled_after = project(linked.compass_center);
+    EXPECT_NEAR(coupled_after.x, center_after.x - 11.0, 0.05);
+    EXPECT_NEAR(coupled_after.y, center_after.y + 5.0, 0.05);
+    EXPECT(std::hypot(coupled_after.x - ring_mouse.x, coupled_after.y - ring_mouse.y) > 20.0);
+
+    ToolSession flagged;
+    flagged.adjust_on_drag = true;
+    flagged.ruler_bearing_deg = 12.5;
+    flagged.compass_radius_nm = 1.5;
+    flagged.snap_enabled = true;
+    const ConfigValues values = ExportPluginSettings(flagged);
+    EXPECT(values.at("AdjustOnDrag") == "1");
+    const ToolSession loaded = ImportPluginSettings(values);
+    EXPECT(loaded.adjust_on_drag);
+    EXPECT(loaded.snap_enabled);
+    EXPECT_NEAR(loaded.ruler_bearing_deg, 12.5, 1e-9);
+    EXPECT_NEAR(loaded.compass_radius_nm, 1.5, 1e-9);
+    ConfigValues absent = values;
+    absent.erase("AdjustOnDrag");
+    EXPECT(!ImportPluginSettings(absent).adjust_on_drag);
+    EXPECT_NEAR(ImportPluginSettings(absent).ruler_bearing_deg, 12.5, 1e-9);
+    absent["AdjustOnDrag"] = "0";
+    EXPECT(!ImportPluginSettings(absent).adjust_on_drag);
+    absent["AdjustOnDrag"] = "talvez";
+    EXPECT(!ImportPluginSettings(absent).adjust_on_drag);
+    EXPECT(!ImportPluginSettings({}).adjust_on_drag);
+    EXPECT(ExportPluginSettings(ToolSession{}).at("AdjustOnDrag") == "0");
+}
+
+void TestFlexibleDecimal() {
+    double value = 0.0;
+    EXPECT(ParseFlexibleDecimal("233,5", value));
+    EXPECT_NEAR(value, 233.5, 1e-12);
+    EXPECT(ParseFlexibleDecimal("233.5", value));
+    EXPECT_NEAR(value, 233.5, 1e-12);
+    EXPECT(ParseFlexibleDecimal("0,23", value));
+    EXPECT_NEAR(value, 0.23, 1e-12);
+    EXPECT(ParseFlexibleDecimal("0.23", value));
+    EXPECT_NEAR(value, 0.23, 1e-12);
+    EXPECT(ParseFlexibleDecimal("  0,50  ", value));
+    EXPECT_NEAR(value, 0.5, 1e-12);
+    EXPECT(ParseFlexibleDecimal("-15,5", value));
+    EXPECT_NEAR(value, -15.5, 1e-12);
+    EXPECT(ParseFlexibleDecimal("+2.50", value));
+    EXPECT_NEAR(value, 2.5, 1e-12);
+    EXPECT(ParseFlexibleDecimal("1.234,56", value));
+    EXPECT_NEAR(value, 1234.56, 1e-9);
+    EXPECT(ParseFlexibleDecimal("1,234.56", value));
+    EXPECT_NEAR(value, 1234.56, 1e-9);
+    EXPECT(ParseFlexibleDecimal("1,5e1", value));
+    EXPECT_NEAR(value, 15.0, 1e-12);
+    EXPECT(!ParseFlexibleDecimal("", value));
+    EXPECT(!ParseFlexibleDecimal("abc", value));
+    EXPECT(!ParseFlexibleDecimal("1.2.3", value));
+    EXPECT(!ParseFlexibleDecimal("12,3abc", value));
+    EXPECT(!ParseFlexibleDecimal("-", value));
+
+    EXPECT(DecimalTextForSeparator("233,5", '.') == "233.5");
+    EXPECT(DecimalTextForSeparator("233.5", ',') == "233,5");
+    EXPECT(DecimalTextForSeparator("0,23", '.') == "0.23");
+    EXPECT(DecimalTextForSeparator("0.23", ',') == "0,23");
+    EXPECT(DecimalTextForSeparator("233.5", '.') == "233.5");
+    EXPECT(DecimalTextForSeparator("0,23", ',') == "0,23");
+    EXPECT(DecimalTextForSeparator("233,", '.') == "233.");
+    EXPECT(DecimalTextForSeparator("233.", ',') == "233,");
+    EXPECT(DecimalTextForSeparator("-0,5", '.') == "-0.5");
+    EXPECT(DecimalTextForSeparator("-", '.') == "-");
+    EXPECT(DecimalTextForSeparator("1.234,56", '.') == "1234.56");
+    EXPECT(DecimalTextForSeparator("1,234.56", ',') == "1234,56");
+    EXPECT(DecimalTextForSeparator("1.2.3", ',') == "1.2.3");
+
+    ConfigValues both;
+    both["RulerBearing"] = "233.5";
+    both["CompassRadiusNm"] = "0,23";
+    const ToolSession loaded = ImportPluginSettings(both);
+    EXPECT_NEAR(loaded.ruler_bearing_deg, 233.5, 1e-9);
+    EXPECT_NEAR(loaded.compass_radius_nm, 0.23, 1e-9);
+}
+
 void TestChartLock() {
     EXPECT(kChartLockSeconds == 600.0);
     ChartLockState idle;
@@ -1256,6 +1633,9 @@ int main() {
     TestCoupledLabels();
     TestCoupledPersistence();
     TestSnap();
+    TestRulerDirectionStableAtZoom();
+    TestPointerDragModes();
+    TestFlexibleDecimal();
     TestChartLock();
     TestCenterChartDividers();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";

@@ -78,7 +78,30 @@ std::vector<std::vector<LatLon>> SplitRingOnDateline(const std::vector<LatLon>& 
 //   leste'  = leste * cos(rot) + norte * sin(rot)
 //   norte'  = norte * cos(rot) - leste * sin(rot)
 //   tela    = (leste', -norte')
+// Na Mercator a loxodromia é reta com esse ângulo. O vetor não depende do zoom
+// nem do arredondamento de wxPoint.
 Vec2 ScreenDirectionFromTrueBearing(double bearing_deg, double rotation_rad);
+
+// Abaixo desta distância o vetor âncora→cursor não define marcação estável.
+inline constexpr double kBearingDragMinPx = 4.0;
+
+// Marcação verdadeira do vetor de tela do ponteiro a partir da âncora,
+// desfazendo `rotation_rad`. false se o ponteiro está a menos de `min_px`
+// (ou se o vetor não é finito).
+bool TrueBearingFromScreenPoint(Vec2 anchor_px,
+                                Vec2 pointer_px,
+                                double rotation_rad,
+                                double& out_bearing_deg,
+                                double min_px = kBearingDragMinPx);
+
+// Marcação ao girar a régua em torno da âncora. Perto da âncora, devolve a
+// marcação anterior. Entre a direção do ponteiro e a recíproca, fica a mais
+// próxima da marcação anterior, para o rótulo não pular 180°.
+double BearingAfterLineDrag(double previous_bearing_deg,
+                            Vec2 anchor_px,
+                            Vec2 pointer_px,
+                            double rotation_rad,
+                            double min_px = kBearingDragMinPx);
 
 bool ClipInfiniteLine(Vec2 point, Vec2 direction, RectD rect, Vec2& out_a, Vec2& out_b);
 bool ClipSegmentToRect(Vec2 a, Vec2 b, RectD rect, Vec2& out_a, Vec2& out_b);
@@ -148,8 +171,9 @@ struct ToolState {
 
 using Projector = std::function<Vec2(LatLon)>;
 
-// Projeta a régua e o compasso para a tela. `project` é GetCanvasPixLL no plugin
-// e uma Mercator esférica nos testes.
+// Projeta a régua e o compasso para a tela. `project` posiciona a âncora
+// (GetDoubleCanvasPixLL no plugin, Mercator esférica nos testes). A direção
+// da reta é ScreenDirectionFromTrueBearing, não a corda entre dois pixels.
 OverlayModel BuildOverlay(const ToolState& tools,
                           const ViewFrame& view,
                           const Projector& project,
@@ -195,7 +219,9 @@ NormalSpan CircleSupportAlongNormal(Vec2 origin, const std::vector<Vec2>& ring_p
 // se a distância em pixels for menor ou igual ao limiar. Empate fica com o centro.
 OffsetSnap ChooseSnapOffset(double proposed_offset, double min_side, double max_side, double threshold_px);
 
-// Direção de tela da loxodromia, a mesma amostra usada para desenhar a régua.
+// Direção de tela da loxodromia. É ScreenDirectionFromTrueBearing, a mesma da
+// reta desenhada, para o snap não divergir da régua quando o zoom muda.
+// `project` permanece na assinatura e não entra no cálculo.
 Vec2 BearingScreenDirection(LatLon origin, double bearing_deg, double rotation_rad, const Projector& project);
 
 // Gruda a âncora da régua na reta que passa pela cruz ou na tangente visual do

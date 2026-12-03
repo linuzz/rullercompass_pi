@@ -20,7 +20,7 @@ que o Plugin Manager do OpenCPN importa.
 - **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
   recentes da `main`. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
-- Tags `v*` (por exemplo `v1.0.4`): a release com o nome da tag, com os
+- Tags `v*` (por exemplo `v1.0.5`): a release com o nome da tag, com os
   binários daquela versão.
 
 Nos pull requests o workflow só guarda o artefato do Actions. A release
@@ -29,16 +29,21 @@ não muda.
 ## O que aparece na carta
 
 **Régua paralela.** Uma reta na marcação verdadeira escolhida, de `0,0°` a
-`359,9°`. `000°` é o norte e o sentido é horário, como na rosa dos ventos.
+`359,9°`. No campo do painel, `233.5` e `233,5` são a mesma marcação:
+ponto e vírgula são intercambiáveis, sem depender do idioma do Windows.
+`000°` é o norte e o sentido é horário, como na rosa dos ventos.
 O rótulo mostra a marcação e a recíproca, por exemplo `045.0° / 225.0°`.
 A linha é uma loxodromia: na carta de Mercator ela continua reta e com a
-mesma marcação. A âncora fica em latitude e longitude, então a régua
-acompanha o pan e o zoom.
+mesma marcação. A direção na tela sai dessa marcação, já com a rotação da
+carta, e não de uma corda entre dois pixels. Por isso o ângulo não muda ao
+dar zoom, mesmo longe da âncora. A âncora fica em latitude e longitude e é
+projetada com `GetDoubleCanvasPixLL`, então a régua acompanha o pan e o zoom.
 
 **Compasso náutico.** Um círculo cujo raio é uma distância geodésica em
-milhas náuticas (`0,01` a `9999`, por exemplo `0,5`, `2,5` ou `10`). O
+milhas náuticas (`0,01` a `9999`, por exemplo `0,5`, `2.5` ou `10`).
+`0,23` e `0.23` entram do mesmo jeito. O
 círculo é calculado na esfera em que 1 minuto de latitude vale 1 NM e só
-depois projetado para a tela com `GetCanvasPixLL`, ponto a ponto. Por isso
+depois projetado para a tela com `GetDoubleCanvasPixLL`, ponto a ponto. Por isso
 o raio permanece o mesmo em qualquer latitude e em qualquer zoom. No centro
 há uma cruz para arrastar; um raio aponta o norte verdadeiro e o rótulo
 mostra o valor, por exemplo `2.5 NM`.
@@ -46,15 +51,21 @@ mostra o valor, por exemplo `2.5 NM`.
 As duas podem ficar ligadas ao mesmo tempo. Continua havendo só uma de cada.
 
 **Juntas.** O painel tem a opção **Manter régua e compasso juntos**.
-Marcada, a régua passa pelo centro do compasso: arrastar a linha move o
-compasso, arrastar a cruz move a régua, e os dois ficam no mesmo ponto
-geográfico. A marcação verdadeira e o raio não mudam nesse arraste. Arrastar
-a circunferência só muda o raio. **Centralizar**, em qualquer um dos botões,
-põe os dois no centro da carta. Desmarcada, cada um volta a se mover sozinho.
+Marcada, a régua passa pelo centro do compasso: arrastar a linha, a
+circunferência ou a cruz move os dois, e eles ficam no mesmo ponto
+geográfico. A marcação verdadeira e o raio não mudam nesse arraste.
+**Centralizar**, em qualquer um dos botões, põe os dois no centro da carta.
+Desmarcada, cada um volta a se mover sozinho.
+
+**Ajustar.** Por padrão, arrastar move. **Ajustar raio/ângulo ao arrastar
+(ou Alt)** — ou segurar Alt — faz a circunferência mudar o raio e a linha
+girar a marcação verdadeira em torno da âncora (o centro do compasso, quando
+estão juntos). A cruz continua só movendo o centro. A opção fica gravada.
 
 **Grudar.** Com os dois soltos, **Grudar na tangente/centro (ou Shift)** faz
-a linha da régua grudar no centro ou numa tangente do compasso, e a cruz do
-compasso grudar na linha, sempre no encaixe mais próximo (cerca de 16 pixels).
+a linha da régua grudar no centro ou numa tangente do compasso, e o compasso
+(cruz ou circunferência) grudar na linha, sempre no encaixe mais próximo
+(cerca de 16 pixels). O snap usa a mesma direção da reta desenhada.
 Segurar Shift gruda só naquele arraste. A opção fica gravada.
 
 **Travar na carta.** **Travar na carta (ou Ctrl)** deixa a régua e o compasso
@@ -70,31 +81,37 @@ Marcado, solta sozinho depois de 10 minutos e não fica gravado entre sessões.
 3. Marque **Régua paralela**, escolha a marcação e, se quiser, **Centralizar**
    para pôr a linha no meio da carta visível.
 4. Marque **Compasso náutico**, escolha o raio em NM e centralize da mesma forma.
-5. Para mover a régua, arraste a linha (cerca de 8 pixels). Para mover o
-   compasso, arraste a cruz do centro. Para mudar o raio, arraste a
-   circunferência. A marcação verdadeira não muda no arraste.
-6. Marque **Manter régua e compasso juntos** para os dois dividirem o mesmo
-   ponto. Arrastar um leva o outro; a circunferência continua só mudando o
-   raio. **Centralizar** em qualquer botão centraliza os dois. Desmarque para
-   soltar.
-7. Clique com o botão direito na carta e escolha **Center chart dividers here**
+5. Para mover, arraste a linha da régua, a circunferência do compasso ou a
+   cruz do centro (cerca de 8 pixels na linha e no anel). O ângulo e o raio
+   ficam fixos. Na circunferência, o círculo acompanha o mouse sem saltar
+   para baixo do ponteiro.
+6. Para mudar a marcação, segure Alt e arraste a linha: ela gira em torno da
+   âncora e o campo do painel acompanha. Para mudar o raio, segure Alt e
+   arraste a circunferência. **Ajustar raio/ângulo ao arrastar (ou Alt)** faz
+   o mesmo sem a tecla. A cruz continua só movendo o centro.
+7. Marque **Manter régua e compasso juntos** para os dois dividirem o mesmo
+   ponto. Arrastar um leva o outro. **Centralizar** em qualquer botão
+   centraliza os dois. Desmarque para soltar.
+8. Clique com o botão direito na carta e escolha **Center chart dividers here**
    para pôr o compasso naquele ponto. Se ele estiver oculto, passa a aparecer
    e o checkbox do painel acompanha, quando o painel está aberto. Com
    **Manter régua e compasso juntos**, a régua vai para o mesmo ponto. O
    centro é o do clique na carta, mesmo que o mouse se mova até o item do
    menu. Vale também com **Travar na carta** ou com Ctrl: o botão direito
    continua abrindo o menu da carta.
-8. **Grudar na tangente/centro (ou Shift)** cola a linha no centro ou na
-   tangente do compasso, e o compasso na linha. Shift faz o mesmo sem gravar.
-9. **Travar na carta (ou Ctrl)** deixa o clique passar para os objetos da
-   carta. Ctrl trava só enquanto está preso. O checkbox solta sozinho em
-   10 minutos e não é gravado.
-10. Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam
+9. **Grudar na tangente/centro (ou Shift)** cola a linha no centro ou na
+   tangente do compasso, e o compasso na linha, quando o arraste está movendo.
+   Shift faz o mesmo sem gravar.
+10. **Travar na carta (ou Ctrl)** deixa o clique passar para os objetos da
+    carta. Ctrl trava só enquanto está preso. O checkbox solta sozinho em
+    10 minutos e não é gravado.
+11. Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam
     com o pan e o zoom normais da carta.
 
-O painel, a marcação, o raio, as âncoras, manter os dois juntos, grudar e a
-posição da janela são gravados no `wxFileConfig` do OpenCPN, em
-`/PlugIns/navtools_pi`. Travar na carta não é gravado.
+O painel, a marcação, o raio, as âncoras, manter os dois juntos, grudar,
+ajustar raio/ângulo ao arrastar e a posição da janela são gravados no
+`wxFileConfig` do OpenCPN, em `/PlugIns/navtools_pi`. Travar na carta não é
+gravado.
 
 Há desenho para os dois modos gráficos do OpenCPN no Windows: OpenGL
 (`RenderGLOverlay` / `RenderGLOverlayMultiCanvas`) e DC
@@ -120,24 +137,25 @@ cmake/metadata.xml.in
 A geometria testável cobre normalização de marcações, loxodromia, círculo
 geodésico em NM, recorte da reta na tela, quebra na antimeridiana, hit-test
 do arraste, o acoplamento dos dois instrumentos e a projeção de Mercator
-usada para conferir o ângulo da régua, e a ação **Center chart dividers here**
-(só o compasso quando solto, compasso e régua quando juntos, compasso oculto
-que volta a aparecer, e a coordenada do botão direito preservada se o cursor
-anda até o item do menu). No OpenCPN, quem projeta de verdade é
-`GetCanvasPixLL` / `GetCanvasLLPix`.
+usada para conferir o ângulo da régua em vários zooms mesmo com pixels
+inteiros, o arraste que move ou ajusta raio e marcação, e a ação **Center
+chart dividers here** (só o compasso quando solto, compasso e régua quando
+juntos, compasso oculto que volta a aparecer, e a coordenada do botão direito
+preservada se o cursor anda até o item do menu). No OpenCPN, quem projeta de
+verdade é `GetDoubleCanvasPixLL` / `GetCanvasLLPix`.
 
 ## Compilar e testar no Linux
 
 ```bash
 sudo apt install build-essential cmake pkg-config \
-  libwxgtk3.2-dev libgl1-mesa-dev libglu1-mesa-dev
+  libwxgtk3.2-dev libgtk-3-dev libgl1-mesa-dev libglu1-mesa-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
 O teste é `build/navtools_tests`. O plugin sai em `build/libnavtools_pi.so`.
-Os símbolos da API (`GetCanvasPixLL`, construtores de `opencpn_plugin_118`,
+Os símbolos da API (`GetDoubleCanvasPixLL`, `GetCanvasPixLL`, construtores de `opencpn_plugin_118`,
 …) ficam indefinidos de propósito e são resolvidos quando o OpenCPN carrega
 o `.so`. Para só a geometria, use `-DNAVTOOLS_BUILD_PLUGIN=OFF`.
 
@@ -187,7 +205,7 @@ tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.4_msvc-wx32-10-x86.tar.gz`
+- `build\navtools_pi-1.0.5_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
@@ -216,11 +234,11 @@ Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
 `%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
 arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
 ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
-sessão. A versão deste pacote é `1.0.4`, para o gerenciador tratar a
-troca como atualização em relação à `1.0.3`.
+sessão. A versão deste pacote é `1.0.5`, para o gerenciador tratar a
+troca como atualização em relação à `1.0.4`.
 
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.4_msvc-wx32-10-x86.tar.gz`.
+2. Escolha `navtools_pi-1.0.5_msvc-wx32-10-x86.tar.gz`.
 3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 
