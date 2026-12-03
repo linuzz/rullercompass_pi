@@ -3,23 +3,18 @@
 #include "nav_geometry.h"
 #include "nav_session.h"
 
-#include <wx/textctrl.h>
-
 #include <algorithm>
 #include <cmath>
-#include <memory>
+#include <functional>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/clipbrd.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
-#include <wx/spinctrl.h>
+#include <wx/spinbutt.h>
 #include <wx/stattext.h>
-
-#if defined(__WXGTK__) && defined(NAVTOOLS_HAVE_GTK)
-#include <gtk/gtk.h>
-#endif
+#include <wx/textctrl.h>
 
 namespace {
 
@@ -32,226 +27,291 @@ std::string Utf8Of(const wxString& text) {
 
 wxString FromUtf8(const std::string& text) { return wxString::FromUTF8(text.c_str()); }
 
-char AcceptedDecimalChar() {
+char LocaleSeparator() {
     const wxString info = wxLocale::GetInfo(wxLOCALE_DECIMAL_POINT, wxLOCALE_CAT_NUMBER);
-    if (!info.empty()) {
-        const wxChar point = info[0];
-        if (point == '.' || point == ',') {
-            return static_cast<char>(point);
-        }
+    if (!info.empty() && (info[0] == '.' || info[0] == ',')) {
+        return static_cast<char>(info[0]);
     }
     return '.';
 }
 
-wxTextCtrl* BuddyText(wxSpinCtrlDouble* spin) {
-    if (!spin) {
-        return nullptr;
+std::size_t IndexOf(long pos, std::size_t length) {
+    if (pos <= 0) {
+        return 0;
     }
-    const wxWindowList& children = spin->GetChildren();
-    for (wxWindowList::const_iterator it = children.begin(); it != children.end(); ++it) {
-        if (auto* text = dynamic_cast<wxTextCtrl*>(*it)) {
-            return text;
-        }
-    }
-    return nullptr;
+    const auto index = static_cast<std::size_t>(pos);
+    return index > length ? length : index;
 }
 
-void SelectionOf(wxSpinCtrlDouble* spin, wxTextCtrl* buddy, long& from, long& to) {
-    from = 0;
-    to = 0;
-    if (buddy) {
-        buddy->GetSelection(&from, &to);
-        if (from > to) {
-            std::swap(from, to);
-        }
-        return;
+}  // namespace
+
+// wxSpinCtrlDouble no wxMSW 3.2.8 é o controle genérico: o wxTextCtrl interno
+// recebe wxFloatingPointValidator, que em OnChar (valnum.cpp) só aceita o
+// separador de wxUILocale::GetCurrent() — a locale C, ".", até UseDefault() —
+// e recusa outro separador quando o texto formatado por SetDigits já tem um.
+// O wxEVT_CHAR_HOOK da 1.0.5 deixava esse caractere passar, ou o engolia se o
+// ponto já estava na tela, e no teclado numérico o hook nem vê a vírgula
+// (VK_DECIMAL não vira Unicode no KEYDOWN). Este campo é um wxTextCtrl sem
+// validador mais um wxSpinButton: o WM_CHAR chega com ',' ou '.' de verdade.
+class DecimalSpin : public wxPanel {
+public:
+    DecimalSpin(wxWindow* parent,
+                double min_value,
+                double max_value,
+                double initial,
+                double increment,
+                int digits,
+                char separator)
+        : wxPanel(parent, wxID_ANY),
+          m_min(min_value),
+          m_max(max_value),
+          m_increment(increment),
+          m_digits(digits),
+          m_separator(separator == ',' ? ',' : '.') {
+        m_value = Clamp(RoundToDigits(initial));
+        const wxString shown = FromUtf8(navtools::FormatFixedDecimal(m_value, m_digits, m_separator));
+        m_text = new wxTextCtrl(this,
+                                wxID_ANY,
+                                shown,
+                                wxDefaultPosition,
+                                wxDefaultSize,
+                                wxTE_PROCESS_ENTER);
+        m_spin = new wxSpinButton(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_VERTICAL);
+        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        row->Add(m_text, 1, wxEXPAND);
+        row->Add(m_spin, 0, wxEXPAND);
+        SetSizer(row);
+        SetInitialSize(wxSize(110, -1));
+        SetMinSize(wxSize(110, -1));
+
+        m_text->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) { OnKeyDown(event); });
+        m_text->Bind(wxEVT_CHAR, [this](wxKeyEvent& event) { OnChar(event); });
+        m_text->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { OnText(); });
+        m_text->Bind(wxEVT_TEXT_PASTE, [this](wxClipboardTextEvent& event) { OnPaste(event); });
+        m_text->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& event) {
+            Commit();
+            event.Skip();
+        });
+        m_text->Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) { OnWheel(event); });
+        m_spin->Bind(wxEVT_SPIN_UP, [this](wxSpinEvent&) { Step(1); });
+        m_spin->Bind(wxEVT_SPIN_DOWN, [this](wxSpinEvent&) { Step(-1); });
     }
-#if defined(__WXGTK__) && defined(NAVTOOLS_HAVE_GTK)
-    if (GtkWidget* widget = spin->GetHandle()) {
-        GtkEditable* editable = GTK_EDITABLE(widget);
-        gint start = 0;
-        gint end = 0;
-        if (gtk_editable_get_selection_bounds(editable, &start, &end)) {
-            from = start;
-            to = end;
-            if (from > to) {
-                std::swap(from, to);
+
+    double GetValue() const {
+        double parsed = m_value;
+        if (ReadText(parsed)) {
+            return parsed;
+        }
+        return m_value;
+    }
+
+    void SetValue(double value) {
+        const char separator = navtools::DecimalSeparatorIn(Utf8Of(m_text->GetValue()), m_separator);
+        ShowValue(value, separator, false);
+    }
+
+    void SetOnChange(std::function<void()> callback) { m_on_change = std::move(callback); }
+
+    void AssignTip(const wxString& tip) {
+        wxWindow::SetToolTip(tip);
+        m_text->SetToolTip(tip);
+        m_spin->SetToolTip(tip);
+    }
+
+private:
+    double RoundToDigits(double value) const {
+        double scale = 1.0;
+        for (int i = 0; i < m_digits; ++i) {
+            scale *= 10.0;
+        }
+        return std::round(value * scale) / scale;
+    }
+
+    double Clamp(double value) const {
+        if (!std::isfinite(value)) {
+            return m_min;
+        }
+        return std::clamp(value, m_min, m_max);
+    }
+
+    bool ReadText(double& value) const {
+        double parsed = 0.0;
+        if (!navtools::ParseFlexibleDecimal(Utf8Of(m_text->GetValue()), parsed)) {
+            return false;
+        }
+        value = Clamp(RoundToDigits(parsed));
+        return true;
+    }
+
+    void ShowValue(double value, char separator, bool select_all) {
+        if (separator != '.' && separator != ',') {
+            separator = m_separator;
+        }
+        m_separator = separator;
+        m_value = Clamp(RoundToDigits(value));
+        const wxString shown = FromUtf8(navtools::FormatFixedDecimal(m_value, m_digits, m_separator));
+        if (m_text->GetValue() == shown) {
+            if (select_all) {
+                m_text->SelectAll();
             }
             return;
         }
-        from = to = gtk_editable_get_position(editable);
-    }
-#else
-    (void)spin;
-#endif
-}
-
-long CursorOf(wxSpinCtrlDouble* spin, wxTextCtrl* buddy) {
-    if (buddy) {
-        return buddy->GetInsertionPoint();
-    }
-#if defined(__WXGTK__) && defined(NAVTOOLS_HAVE_GTK)
-    if (GtkWidget* widget = spin->GetHandle()) {
-        return gtk_editable_get_position(GTK_EDITABLE(widget));
-    }
-#else
-    (void)spin;
-#endif
-    return 0;
-}
-
-void ReplaceSlice(wxSpinCtrlDouble* spin, wxTextCtrl* buddy, long from, long to, const wxString& replacement) {
-    if (from < 0) {
-        from = 0;
-    }
-    if (to < from) {
-        to = from;
-    }
-    if (buddy) {
-        buddy->Replace(from, to, replacement);
-        return;
-    }
-#if defined(__WXGTK__) && defined(NAVTOOLS_HAVE_GTK)
-    if (GtkWidget* widget = spin->GetHandle()) {
-        GtkEditable* editable = GTK_EDITABLE(widget);
-        if (to > from) {
-            gtk_editable_delete_text(editable, static_cast<gint>(from), static_cast<gint>(to));
+        const bool previous = m_internal;
+        m_internal = true;
+        m_text->ChangeValue(shown);
+        if (select_all) {
+            m_text->SelectAll();
+        } else {
+            m_text->SetInsertionPointEnd();
         }
-        gint pos = static_cast<gint>(from);
-        const wxScopedCharBuffer utf = replacement.utf8_str();
-        gtk_editable_insert_text(editable, utf.data() ? utf.data() : "", -1, &pos);
-        gtk_editable_set_position(editable, pos);
+        m_internal = previous;
     }
-#else
-    (void)spin;
-#endif
-}
 
-wxString CurrentText(wxSpinCtrlDouble* spin, wxTextCtrl* buddy) {
-    if (buddy) {
-        return buddy->GetValue();
+    void Notify() {
+        if (m_on_change) {
+            m_on_change();
+        }
     }
-    return spin->GetTextValue();
-}
 
-bool TextHasForeignDecimal(const wxString& text, char accepted) {
-    const wxChar other = accepted == ',' ? '.' : ',';
-    return text.Find(other) != wxNOT_FOUND;
-}
-
-// true quando o evento foi consumido.
-bool HandleDecimalKey(wxSpinCtrlDouble* spin, wxKeyEvent& event) {
-    if (event.AltDown() && !event.ControlDown()) {
-        return false;
+    void OnText() {
+        if (m_internal) {
+            return;
+        }
+        double parsed = 0.0;
+        if (!ReadText(parsed)) {
+            return;
+        }
+        m_value = parsed;
+        m_separator = navtools::DecimalSeparatorIn(Utf8Of(m_text->GetValue()), m_separator);
+        Notify();
     }
-    wxTextCtrl* buddy = BuddyText(spin);
-    const char accepted = AcceptedDecimalChar();
-    const bool paste = (event.ControlDown() && (event.GetUnicodeKey() == 'V' || event.GetUnicodeKey() == 'v')) ||
-                       (event.ShiftDown() && event.GetKeyCode() == WXK_INSERT);
-    if (paste) {
+
+    void Commit() {
+        if (m_internal) {
+            return;
+        }
+        const std::string text = Utf8Of(m_text->GetValue());
+        const char separator = navtools::DecimalSeparatorIn(text, m_separator);
+        double parsed = m_value;
+        ReadText(parsed);
+        ShowValue(parsed, separator, false);
+        Notify();
+    }
+
+    void Step(int direction) {
+        const char separator = navtools::DecimalSeparatorIn(Utf8Of(m_text->GetValue()), m_separator);
+        ShowValue(GetValue() + direction * m_increment, separator, true);
+        Notify();
+    }
+
+    void ApplyTyped(char typed) {
+        long from = 0;
+        long to = 0;
+        m_text->GetSelection(&from, &to);
+        const std::string current = Utf8Of(m_text->GetValue());
+        const navtools::DecimalEdit edit = navtools::ApplyDecimalSeparator(
+            current, IndexOf(from, current.size()), IndexOf(to, current.size()), typed);
+        const bool previous = m_internal;
+        m_internal = true;
+        m_text->ChangeValue(FromUtf8(edit.text));
+        m_text->SetInsertionPoint(static_cast<long>(std::min(edit.cursor, edit.text.size())));
+        m_internal = previous;
+        m_separator = typed;
+        OnText();
+    }
+
+    void OnKeyDown(wxKeyEvent& event) {
+        const int modifiers = event.GetModifiers();
+        const int code = event.GetKeyCode();
+        if (modifiers == wxMOD_CONTROL && (code == 'A' || code == 'a')) {
+            m_text->SelectAll();
+            return;
+        }
+        if (modifiers & (wxMOD_CONTROL | wxMOD_ALT | wxMOD_META)) {
+            event.Skip();
+            return;
+        }
+        if (code == WXK_UP || code == WXK_NUMPAD_UP) {
+            Step(1);
+            return;
+        }
+        if (code == WXK_DOWN || code == WXK_NUMPAD_DOWN) {
+            Step(-1);
+            return;
+        }
+        if (code == WXK_RETURN || code == WXK_NUMPAD_ENTER) {
+            Commit();
+            return;
+        }
+        event.Skip();
+    }
+
+    void OnChar(wxKeyEvent& event) {
+        if (event.ControlDown() || event.AltDown() || event.MetaDown()) {
+            event.Skip();
+            return;
+        }
+        const wxChar key = event.GetUnicodeKey();
+        if (key == '.' || key == ',') {
+            ApplyTyped(static_cast<char>(key));
+            return;
+        }
+        if ((key >= '0' && key <= '9') || key == WXK_NONE) {
+            event.Skip();
+            return;
+        }
+        const int code = event.GetKeyCode();
+        if (code < WXK_SPACE || code == WXK_DELETE || code == WXK_BACK || code == WXK_TAB || code == WXK_LEFT ||
+            code == WXK_RIGHT || code == WXK_HOME || code == WXK_END) {
+            event.Skip();
+            return;
+        }
+    }
+
+    void OnPaste(wxClipboardTextEvent& event) {
         if (!wxTheClipboard || !wxTheClipboard->Open()) {
-            return false;
+            event.Skip();
+            return;
         }
         wxTextDataObject data;
         const bool has_text = wxTheClipboard->IsSupported(wxDF_TEXT) && wxTheClipboard->GetData(data);
         wxTheClipboard->Close();
         if (!has_text) {
-            return false;
-        }
-        const wxString clip = data.GetText();
-        if (!TextHasForeignDecimal(clip, accepted)) {
-            return false;
-        }
-        const std::string normalized = navtools::DecimalTextForSeparator(Utf8Of(clip), accepted);
-        long from = 0;
-        long to = 0;
-        SelectionOf(spin, buddy, from, to);
-        ReplaceSlice(spin, buddy, from, to, FromUtf8(normalized));
-        return true;
-    }
-    if (event.ControlDown() || event.MetaDown()) {
-        return false;
-    }
-    const wxChar key = event.GetUnicodeKey();
-    if (key != '.' && key != ',') {
-        return false;
-    }
-    if (key == static_cast<wxChar>(accepted)) {
-        return false;
-    }
-    long from = 0;
-    long to = 0;
-    SelectionOf(spin, buddy, from, to);
-    const wxString value = CurrentText(spin, buddy);
-    wxString kept = value;
-    if (from >= 0 && to >= from && to <= static_cast<long>(kept.length())) {
-        kept.erase(static_cast<size_t>(from), static_cast<size_t>(to - from));
-    }
-    if (kept.Find(static_cast<wxChar>(accepted)) != wxNOT_FOUND) {
-        return true;
-    }
-    ReplaceSlice(spin, buddy, from, to, wxString(static_cast<wxChar>(accepted)));
-    return true;
-}
-
-void NormalizeSpinDecimal(wxSpinCtrlDouble* spin, bool& busy) {
-    if (busy || !spin) {
-        return;
-    }
-    const char accepted = AcceptedDecimalChar();
-    wxTextCtrl* buddy = BuddyText(spin);
-    const wxString current = CurrentText(spin, buddy);
-    if (!TextHasForeignDecimal(current, accepted)) {
-        return;
-    }
-    const std::string normalized = navtools::DecimalTextForSeparator(Utf8Of(current), accepted);
-    if (normalized == Utf8Of(current)) {
-        return;
-    }
-    const wxString shown = FromUtf8(normalized);
-    long cursor = CursorOf(spin, buddy);
-    if (shown.length() != current.length()) {
-        cursor = static_cast<long>(shown.length());
-    }
-    busy = true;
-    if (buddy) {
-        buddy->ChangeValue(shown);
-        buddy->SetInsertionPoint(std::min(cursor, static_cast<long>(shown.length())));
-    } else {
-        ReplaceSlice(spin, nullptr, 0, static_cast<long>(current.length()), shown);
-        long placed = std::min(cursor, static_cast<long>(shown.length()));
-#if defined(__WXGTK__) && defined(NAVTOOLS_HAVE_GTK)
-        if (GtkWidget* widget = spin->GetHandle()) {
-            gtk_editable_set_position(GTK_EDITABLE(widget), static_cast<gint>(placed));
-        }
-#else
-        (void)placed;
-#endif
-    }
-    busy = false;
-}
-
-void InstallFlexibleDecimal(wxSpinCtrlDouble* spin) {
-    if (!spin) {
-        return;
-    }
-    auto busy = std::make_shared<bool>(false);
-    wxWindow* keys = BuddyText(spin);
-    if (!keys) {
-        keys = spin;
-    }
-    keys->Bind(wxEVT_CHAR_HOOK, [spin](wxKeyEvent& event) {
-        if (!HandleDecimalKey(spin, event)) {
             event.Skip();
+            return;
         }
-    });
-    spin->Bind(wxEVT_TEXT, [spin, busy](wxCommandEvent& event) {
-        NormalizeSpinDecimal(spin, *busy);
-        event.Skip();
-    });
-}
+        std::string replacement;
+        if (!navtools::DecimalPasteReplacement(Utf8Of(data.GetText()), replacement)) {
+            return;
+        }
+        const bool previous = m_internal;
+        m_internal = true;
+        m_text->ChangeValue(FromUtf8(replacement));
+        m_text->SetInsertionPointEnd();
+        m_internal = previous;
+        m_separator = navtools::DecimalSeparatorIn(replacement, m_separator);
+        OnText();
+    }
 
-}  // namespace
+    void OnWheel(wxMouseEvent& event) {
+        if (event.GetWheelAxis() != wxMOUSE_WHEEL_VERTICAL || event.GetWheelRotation() == 0) {
+            event.Skip();
+            return;
+        }
+        Step(event.GetWheelRotation() > 0 ? 1 : -1);
+    }
+
+    double m_min = 0;
+    double m_max = 0;
+    double m_increment = 0.1;
+    double m_value = 0;
+    int m_digits = 1;
+    char m_separator = '.';
+    bool m_internal = false;
+    wxTextCtrl* m_text = nullptr;
+    wxSpinButton* m_spin = nullptr;
+    std::function<void()> m_on_change;
+};
 
 NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state)
     : wxFrame(parent,
@@ -302,22 +362,20 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_ruler->SetToolTip(U8("Desenha uma loxodromia na marcação verdadeira."));
     sizer->Add(m_ruler, 0, wxBOTTOM, 2);
 
+    const char separator = LocaleSeparator();
+
     sizer->Add(new wxStaticText(body, wxID_ANY, U8("Marcação verdadeira (°)")), 0, wxTOP, 2);
     auto* bearing_row = new wxBoxSizer(wxHORIZONTAL);
-    m_bearing = new wxSpinCtrlDouble(body,
-                                     wxID_ANY,
-                                     wxEmptyString,
-                                     wxDefaultPosition,
-                                     wxSize(110, -1),
-                                     wxSP_ARROW_KEYS,
-                                     0.0,
-                                     359.9,
-                                     navtools::NormalizeBearing(state.ruler_bearing_deg),
-                                     0.1);
-    m_bearing->SetDigits(1);
-    m_bearing->SetToolTip(U8(
+    m_bearing = new DecimalSpin(body,
+                                0.0,
+                                359.9,
+                                navtools::NormalizeBearing(state.ruler_bearing_deg),
+                                0.1,
+                                1,
+                                separator);
+    m_bearing->AssignTip(U8(
         "De 0,0° a 359,9°. 000° é o norte verdadeiro e 090° é o leste. "
-        "Ponto e vírgula são o mesmo separador decimal."));
+        "Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."));
     bearing_row->Add(m_bearing, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     m_ruler_center = new wxButton(body, wxID_ANY, U8("Centralizar"));
     m_ruler_center->SetToolTip(U8(
@@ -336,20 +394,16 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 
     sizer->Add(new wxStaticText(body, wxID_ANY, U8("Raio (NM)")), 0, wxTOP, 2);
     auto* radius_row = new wxBoxSizer(wxHORIZONTAL);
-    m_radius = new wxSpinCtrlDouble(body,
-                                    wxID_ANY,
-                                    wxEmptyString,
-                                    wxDefaultPosition,
-                                    wxSize(110, -1),
-                                    wxSP_ARROW_KEYS,
-                                    0.01,
-                                    9999.0,
-                                    std::max(0.01, state.compass_radius_nm),
-                                    0.1);
-    m_radius->SetDigits(2);
-    m_radius->SetToolTip(U8(
+    m_radius = new DecimalSpin(body,
+                               0.01,
+                               9999.0,
+                               std::max(0.01, state.compass_radius_nm),
+                               0.1,
+                               2,
+                               separator);
+    m_radius->AssignTip(U8(
         "Milhas náuticas. Aceita decimais, por exemplo 0,50 ou 2.50. "
-        "Ponto e vírgula são o mesmo separador decimal."));
+        "Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."));
     radius_row->Add(m_radius, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     m_compass_center = new wxButton(body, wxID_ANY, U8("Centralizar"));
     m_compass_center->SetToolTip(U8(
@@ -364,7 +418,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         "Alt, ou ajustar raio/ângulo, gira a marcação na linha e muda o raio na circunferência. "
         "A cruz continua movendo o centro. Shift gruda na tangente ou no centro. "
         "Um clique fora da ferramenta deixa o pan e o zoom da carta como estão. "
-        "Nos números, ponto e vírgula valem os dois."));
+        "Nos números, ponto e vírgula valem os dois, digitados ou colados."));
     hint->Wrap(280);
     sizer->Add(hint, 0, wxTOP, 10);
 
@@ -381,13 +435,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_compass->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnCompassToggle, this);
     m_ruler_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnRulerCenter, this);
     m_compass_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCompassCenter, this);
-    m_bearing->Bind(wxEVT_SPINCTRLDOUBLE, [this](wxSpinDoubleEvent&) { PublishBearing(); });
-    m_bearing->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { PublishBearing(); });
-    m_radius->Bind(wxEVT_SPINCTRLDOUBLE, [this](wxSpinDoubleEvent&) { PublishRadius(); });
-    m_radius->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { PublishRadius(); });
-    // Depois do Publish*, para reescrever o separador antes de ler o valor.
-    InstallFlexibleDecimal(m_bearing);
-    InstallFlexibleDecimal(m_radius);
+    m_bearing->SetOnChange([this] { PublishBearing(); });
+    m_radius->SetOnChange([this] { PublishRadius(); });
     Bind(wxEVT_CLOSE_WINDOW, &NavToolsPanel::OnClose, this);
     UpdateReadouts();
 }
@@ -429,23 +478,12 @@ void NavToolsPanel::SetBearingDeg(double bearing_deg) {
     UpdateReadouts();
 }
 
-double ReadSpin(wxSpinCtrlDouble* spin) {
-    if (!spin) {
-        return 0.0;
-    }
-    double parsed = 0.0;
-    if (navtools::ParseFlexibleDecimal(Utf8Of(spin->GetTextValue()), parsed)) {
-        return parsed;
-    }
-    return spin->GetValue();
-}
-
 void NavToolsPanel::UpdateReadouts() {
     if (m_bearing_readout && m_bearing) {
-        m_bearing_readout->SetLabel(U8(navtools::FormatBearingPair(ReadSpin(m_bearing)).c_str()));
+        m_bearing_readout->SetLabel(U8(navtools::FormatBearingPair(m_bearing->GetValue()).c_str()));
     }
     if (m_radius_readout && m_radius) {
-        m_radius_readout->SetLabel(U8(navtools::FormatRadiusNm(ReadSpin(m_radius)).c_str()));
+        m_radius_readout->SetLabel(U8(navtools::FormatRadiusNm(m_radius->GetValue()).c_str()));
     }
 }
 
@@ -453,7 +491,7 @@ void NavToolsPanel::PublishBearing() {
     if (m_updating || !m_host || !m_bearing) {
         return;
     }
-    m_host->OnRulerBearing(ReadSpin(m_bearing));
+    m_host->OnRulerBearing(m_bearing->GetValue());
     UpdateReadouts();
 }
 
@@ -461,7 +499,7 @@ void NavToolsPanel::PublishRadius() {
     if (m_updating || !m_host || !m_radius) {
         return;
     }
-    m_host->OnCompassRadius(ReadSpin(m_radius));
+    m_host->OnCompassRadius(m_radius->GetValue());
     UpdateReadouts();
 }
 

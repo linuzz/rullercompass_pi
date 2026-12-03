@@ -194,6 +194,117 @@ bool ParseFlexibleDecimal(const std::string& text, double& value) {
     return true;
 }
 
+namespace {
+
+bool IsDecimalSeparator(char c) { return c == '.' || c == ','; }
+
+std::size_t ClampIndex(std::size_t index, std::size_t length) { return index > length ? length : index; }
+
+}  // namespace
+
+char DecimalSeparatorIn(const std::string& text, char fallback) {
+    if (fallback != '.' && fallback != ',') {
+        fallback = '.';
+    }
+    const std::size_t pos = text.find_last_of(".,");
+    if (pos == std::string::npos) {
+        return fallback;
+    }
+    return text[pos];
+}
+
+DecimalEdit ApplyDecimalSeparator(const std::string& text, std::size_t from, std::size_t to, char typed) {
+    if (typed != '.' && typed != ',') {
+        typed = '.';
+    }
+    from = ClampIndex(from, text.size());
+    to = ClampIndex(to, text.size());
+    if (from > to) {
+        std::swap(from, to);
+    }
+
+    std::string base = text;
+    std::size_t cursor = from;
+    if (from != to) {
+        base.erase(from, to - from);
+        cursor = from;
+    }
+
+    if (base.find_first_of(".,") == std::string::npos) {
+        cursor = ClampIndex(cursor, base.size());
+        base.insert(cursor, 1, typed);
+        return {base, cursor + 1};
+    }
+
+    const std::size_t last = base.find_last_of(".,");
+    std::string out;
+    out.reserve(base.size());
+    std::size_t placed = cursor;
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        if (!IsDecimalSeparator(base[i])) {
+            out.push_back(base[i]);
+            continue;
+        }
+        if (i == last) {
+            out.push_back(typed);
+            continue;
+        }
+        if (i < cursor && placed > 0) {
+            --placed;
+        }
+    }
+    return {out, ClampIndex(placed, out.size())};
+}
+
+bool DecimalPasteReplacement(const std::string& clipboard, std::string& replacement) {
+    double value = 0.0;
+    if (!ParseFlexibleDecimal(clipboard, value)) {
+        return false;
+    }
+    const char separator = DecimalSeparatorIn(clipboard, '.');
+    const std::string cleaned = DecimalTextForSeparator(clipboard, separator);
+    if (cleaned.empty()) {
+        return false;
+    }
+    replacement = cleaned;
+    return true;
+}
+
+std::string FormatFixedDecimal(double value, int digits, char separator) {
+    if (separator != '.' && separator != ',') {
+        separator = '.';
+    }
+    if (digits < 0) {
+        digits = 0;
+    }
+    if (digits > 12) {
+        digits = 12;
+    }
+    if (!std::isfinite(value)) {
+        value = 0.0;
+    }
+    const bool negative = value < 0.0;
+    double scale = 1.0;
+    for (int i = 0; i < digits; ++i) {
+        scale *= 10.0;
+    }
+    long long scaled = std::llround(std::fabs(value) * scale);
+    if (scaled < 0) {
+        scaled = 0;
+    }
+    std::string digits_only = std::to_string(static_cast<unsigned long long>(scaled));
+    if (digits > 0) {
+        if (digits_only.size() <= static_cast<std::size_t>(digits)) {
+            digits_only.insert(0, static_cast<std::size_t>(digits) + 1 - digits_only.size(), '0');
+        }
+        digits_only.insert(digits_only.size() - static_cast<std::size_t>(digits), 1, separator);
+    }
+    if (negative && scaled != 0) {
+        digits_only.insert(digits_only.begin(), '-');
+    }
+    return digits_only;
+}
+
 ConfigValues ExportPluginSettings(const ToolSession& tools) {
     ConfigValues values;
     values["RulerEnabled"] = Flag(tools.ruler_enabled);

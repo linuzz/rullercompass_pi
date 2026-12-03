@@ -4,8 +4,8 @@
 
 class wxButton;
 class wxCheckBox;
-class wxSpinCtrlDouble;
 class wxStaticText;
+class DecimalSpin;
 
 struct NavToolsState {
     bool ruler_enabled = false;
@@ -66,8 +66,8 @@ private:
     wxCheckBox* m_snap = nullptr;
     wxCheckBox* m_adjust = nullptr;
     wxCheckBox* m_chart_lock = nullptr;
-    wxSpinCtrlDouble* m_bearing = nullptr;
-    wxSpinCtrlDouble* m_radius = nullptr;
+    DecimalSpin* m_bearing = nullptr;
+    DecimalSpin* m_radius = nullptr;
     wxStaticText* m_bearing_readout = nullptr;
     wxStaticText* m_radius_readout = nullptr;
     wxButton* m_ruler_center = nullptr;
