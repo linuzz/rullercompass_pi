@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e no pedido da 1.0.8. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8 e da 1.0.9. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -28,7 +28,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
 - Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
 - Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
-- Menu de contexto da carta com **Center chart dividers here**. Ver [1.0.4](#v104-menu).
+- Menu de contexto da carta com **Center chart dividers here** em inglês e em idioma sem tradução. Em português, o texto visível é o da [1.0.9](#v109-i18n). Ver [1.0.4](#v104-menu).
 - Direção da régua pela projeção Mercator exata, estável no zoom. Ver [1.0.5, direção](#v105-direcao).
 - Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o checkbox correspondente. Ver [1.0.5, arraste](#v105-arraste). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
 - Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). No Windows, digitar e colar a vírgula funciona desde a [1.0.6](#v106-virgula), entregue no PR #10.
@@ -37,6 +37,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
 - O botão da barra é o símbolo **ERBL** em cinza-claro, sem fundo, nos estados normal, rollover e toggled. Ver [1.0.7, ícone](#v107-erbl). Na 1.0.8 o estado não selecionado deixa de mostrar o símbolo antigo que a cache do OpenCPN ainda servia. Ver [1.0.8, ícones](#v108-icones).
 - **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. No Windows o traço desses botões fica transparente e centrado dentro do botão. Ver [1.0.8, ícones](#v108-icones).
+- A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n).
+- Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -167,7 +169,7 @@ Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter 
 
 ### 1.0.4 — Center chart dividers here (PR #7)
 
-**Estado:** em vigor. A versão passou de `1.0.3` para `1.0.4`.
+**Estado:** em vigor. A versão passou de `1.0.3` para `1.0.4`. A partir da [1.0.9](#v109-i18n), o texto visível segue o idioma do OpenCPN. Em inglês, e em qualquer idioma sem tradução, continua este texto exato. Em português (`pt_BR` / `pt`) aparece a tradução.
 
 **Pedido:** opção no menu de contexto (botão direito na carta) com o texto exato `Center chart dividers here`.
 
@@ -214,7 +216,7 @@ Com `Alt` (`AltDown`) ou com o checkbox marcado (ajustar):
 
 ### 1.0.5 — ponto e vírgula nos campos numéricos (PR #8)
 
-**Estado:** em vigor. No Windows, a digitação da vírgula foi corrigida na [1.0.6](#v106-virgula), PR #10.
+**Estado:** em vigor. No Windows, a digitação da vírgula foi corrigida na [1.0.6](#v106-virgula), PR #10. A exibição do número já formatado passa a usar sempre ponto, pelo pedido da [1.0.9](#v109-numeros). A digitação e a colagem desta seção não mudam.
 
 **Pedido:** nos campos **Marcação verdadeira (°)** e **Raio (NM)**, ponto (`.`) e vírgula (`,`) são o mesmo separador decimal, de forma intercambiável, na digitação e ao colar. Não é preciso selecionar opção nenhuma e não depende do locale do Windows nem do wxWidgets. As setas de incremento continuam funcionando. `233,5` e `233.5` são a mesma marcação. `0,23` e `0.23` são o mesmo raio.
 
@@ -280,6 +282,45 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 - O símbolo **ERBL** aparece em todos os estados da barra: normal (não selecionado), rollover e toggled. Fundo transparente, cinza-claro monocromático, no jeito dos outros ícones da barra. O estado normal não reutiliza o arquivo `navtools_pi_toolbar.svg`, porque o OpenCPN guarda o PNG renderizado pelo caminho do arquivo e esse nome ainda tinha o quadrado branco com círculo azul e linha laranja. O nome do SVG leva a versão do plugin. O ícone do gerenciador (`GetPlugInBitmap`) e o fallback de `InsertPlugInTool` são o mesmo ERBL, sem o XPM antigo. O tarball leva os três SVG (normal, rollover e toggled), todos ERBL.
 - Nos botões **CENT** e **OFF CENT**, o traço não tem retângulo opaco: o fundo do botão, azul quando selecionado, aparece em volta do símbolo. O ícone e o texto ficam centralizados dentro do botão, com margem nas quatro bordas, no Windows.
+
+<a id="v109-i18n"></a>
+
+### 1.0.9 — idiomas da interface
+
+**Estado:** em vigor. A versão passa de `1.0.8` para `1.0.9`.
+
+**Pedido:** internacionalização completa da interface do `navtools_pi`. Todo o texto visível ao usuário segue o idioma configurado no OpenCPN. Em português (`pt_BR` ou `pt`) a interface aparece em português. Em inglês, e em qualquer idioma sem tradução, aparece em inglês. Não muda comportamento, layout, ícones, atalhos nem persistência: só os textos.
+
+O mecanismo é o padrão dos plugins OpenCPN:
+
+- As strings-fonte no C++ ficam em inglês e passam por `_()`.
+- `Init()` (e o construtor, porque o OpenCPN pede `GetCommonName` antes de `Init`) chama `AddLocaleCatalog` com o catálogo `opencpn-navtools_pi`.
+- A tradução vive em `po/pt_BR.po`, compilada para `.mo`. O mesmo catálogo é instalado em `pt_BR` e em `pt`, para o OpenCPN achar a tradução nos dois códigos.
+- No tarball do Windows, os arquivos ficam em `share/locale/<idioma>/LC_MESSAGES/opencpn-navtools_pi.mo`, que o Plugin Manager leva para `%LOCALAPPDATA%\opencpn\share\locale`. No Linux, o pacote usa `share/locale/<idioma>/LC_MESSAGES/` ao lado de `lib/opencpn/libnavtools_pi.so`.
+- A compilação do `.mo` usa `msgfmt` quando ele está no PATH. Sem `msgfmt`, o CMake usa `cmake/compile_po.py`. O job de Linux instala o gettext. O runner Windows não precisa dele.
+
+Entram na tradução o título do diálogo, os rótulos dos botões e dos checkboxes, as tooltips, as descrições (`GetShortDescription` e `GetLongDescription`), o item de menu de contexto e o rótulo da barra. Os rótulos em português que as seções anteriores citam (**Ferramentas náuticas**, **Régua paralela**, **Compasso náutico**, **Centralizar**, **Manter régua e compasso juntos**, **Grudar na tangente/centro (ou Shift)**, **Ajustar raio/ângulo ao arrastar (ou Alt)**, **Travar na carta (ou Ctrl)**, **Marcação verdadeira (°)** e **Raio (NM)**) são o texto de `pt_BR`. Em inglês valem as strings-fonte.
+
+Ficam iguais nos dois idiomas:
+
+- **ERBL**, no ícone da barra.
+- **CENT** e **OFF CENT**, nos botões. As tooltips são traduzidas e conservam o nome oficial (`Centred (CENT)`, `Off centred (OFF CENT)`).
+- **NM** e **°**.
+- **NavTools**, o `GetCommonName`. O Plugin Manager casa esse nome com `<name>NavTools</name>` do `metadata.xml`. Traduzir o nome quebraria a instalação e a atualização pedidas na [1.0.1](#v101-win32). As descrições curta e longa, que o usuário lê na lista, mudam de idioma.
+
+O item **Center chart dividers here** continua com esse texto exato na fonte e em inglês, como na [1.0.4](#v104-menu). Em português o menu mostra **Centralizar o compasso aqui**.
+
+O `metadata.xml` empacotado não entra nesse mecanismo. O resumo em português na lista do Plugin Manager continua em Windows-1252, como na [1.0.1](#v101-win32).
+
+<a id="v109-numeros"></a>
+
+### 1.0.9 — ponto decimal na exibição
+
+**Estado:** em vigor, na mesma versão `1.0.9`.
+
+**Pedido:** a formatação visível dos números fica sempre no padrão inglês, com ponto decimal, qualquer que seja o idioma do OpenCPN ou o locale do sistema. Vale para os graus na carta (`045.0° / 225.0°`), para as milhas náuticas (`2.5 NM`), para o valor formatado dos campos e para o que é gravado no `wxFileConfig`.
+
+A regra da [1.0.5](#v105-decimais) e da [1.0.6](#v106-virgula) permanece: nos campos, digitar e colar `.` ou `,` é o mesmo separador, sem selecionar o texto e sem depender do locale. `233,5` e `233.5` continuam a mesma marcação. `0,23` e `0.23` continuam o mesmo raio. Quando o campo formata o número de novo (Enter, saída do campo, setas ou atualização pelo arraste), a exibição volta ao ponto.
 
 <a id="este-log"></a>
 

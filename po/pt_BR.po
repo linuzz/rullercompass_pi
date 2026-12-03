@@ -1,0 +1,95 @@
+# Portuguese (Brazil) translation for navtools_pi.
+#
+msgid ""
+msgstr "Project-Id-Version: navtools_pi 1.0.9\nReport-Msgid-Bugs-To: \nPOT-Creation-Date: 2026-12-03 00:00+0000\nPO-Revision-Date: 2026-12-03 00:00+0000\nLast-Translator: NavTools\nLanguage-Team: Portuguese (Brazil)\nLanguage: pt_BR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Center chart dividers here"
+msgstr "Centralizar o compasso aqui"
+
+msgid "NavTools"
+msgstr "NavTools"
+
+msgid "Parallel ruler and nautical dividers"
+msgstr "Régua paralela e compasso náutico"
+
+msgid "Draws on the chart a parallel ruler on the chosen true bearing and nautical dividers with a geodesic radius in nautical miles.\n\nThere is one ruler and one pair of dividers at a time. Both can be dragged and keep the anchor in latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler passing through the center of the dividers; the line can snap to the tangent and the center, or the click can be locked to the chart. Dragging moves the line, the circumference, and the cross; Alt, or the adjust control in the panel, rotates the bearing and changes the radius. The ruler's direction is the bearing on the Mercator chart, stable under zoom. Numeric fields accept a point or a comma, typed or pasted, without selecting the text. The chart context menu has Center chart dividers here, which places the dividers at the right-click point. Opening the window shows the ruler and the dividers at the center of the visible chart. Closing the window, or releasing the toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves them free. Dragging to move releases CENT. The window always opens in OFF CENT.\n\n"
+msgstr "Desenha sobre a carta uma régua paralela na marcação verdadeira escolhida e um compasso náutico com raio geodésico em milhas náuticas.\n\nHá uma régua e um compasso por vez. Os dois são arrastáveis e guardam a âncora em latitude e longitude, então acompanham o pan e o zoom. É possível mantê-los juntos, com a régua passando pelo centro do compasso, grudar a linha na tangente e no centro, ou travar o clique na carta. Arrastar move a linha, a circunferência e a cruz; Alt, ou o ajuste no painel, gira a marcação e muda o raio. A direção da régua é a marcação na Mercator, estável no zoom. Os campos numéricos aceitam ponto ou vírgula digitados ou colados, sem selecionar o texto. O menu de contexto da carta tem Centralizar o compasso aqui, que põe o compasso no ponto do clique direito. Abrir a janela mostra a régua e o compasso no centro da carta visível. Fechar a janela, ou soltar o botão da barra, esconde os dois e devolve o clique à carta. CENT fixa os dois no próprio navio; OFF CENT deixa-os livres. Arrastar para mover solta o CENT. A janela abre sempre em OFF CENT.\n\n"
+
+msgid "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12."
+msgstr "Versão %s. API do OpenCPN 1.18. No Windows, a DLL é Win32 para o OpenCPN oficial 5.12."
+
+msgid "Nautical tools"
+msgstr "Ferramentas náuticas"
+
+msgid "Opens the parallel ruler and the nautical dividers"
+msgstr "Abre a régua paralela e o compasso náutico"
+
+msgid "Keep ruler and dividers together"
+msgstr "Manter régua e compasso juntos"
+
+msgid "The ruler passes through the center of the dividers. Dragging the line, the circumference, or the cross moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference changes the radius. Center moves both to the center of the chart."
+msgstr "A régua passa pelo centro do compasso. Arrastar a linha, a circunferência ou a cruz move os dois. Com Alt, ou com ajustar raio/ângulo, a linha gira a marcação e a circunferência muda o raio. Centralizar leva os dois ao centro da carta."
+
+msgid "Snap to tangent/center (or Shift)"
+msgstr "Grudar na tangente/centro (ou Shift)"
+
+msgid "With the two tools separate, the ruler snaps to the center or the tangent of the dividers, and the dividers snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust radius/angle, is rotating the line or changing the radius."
+msgstr "Com as duas ferramentas soltas, a régua gruda no centro ou na tangente do compasso, e o compasso gruda na linha. Segure Shift para grudar só nesse arraste. Não age enquanto Alt ou ajustar raio/ângulo está girando a linha ou mudando o raio."
+
+msgid "Adjust radius/angle while dragging (or Alt)"
+msgstr "Ajustar raio/ângulo ao arrastar (ou Alt)"
+
+msgid "Dragging the circumference changes the radius, and dragging the line rotates the true bearing about the anchor. The cross keeps moving the center. When this is off, hold Alt to adjust for that drag only. The option is saved."
+msgstr "Arrastar a circunferência muda o raio e arrastar a linha gira a marcação verdadeira em torno da âncora. A cruz continua movendo o centro. Desmarcado, segure Alt para ajustar só nesse arraste. A opção fica gravada."
+
+msgid "Lock on the chart (or Ctrl)"
+msgstr "Travar na carta (ou Ctrl)"
+
+msgid "The click passes through the ruler and the dividers and selects the chart object. Hold Ctrl to lock only while the key is down. When checked, it turns itself off after 10 minutes and is not saved."
+msgstr "O clique atravessa a régua e o compasso e seleciona o objeto da carta. Segure Ctrl para travar só enquanto a tecla está presa. Marcado, solta sozinho depois de 10 minutos e não fica gravado."
+
+msgid "CENT"
+msgstr "CENT"
+
+msgid "Centred (CENT). Fixes the line and the circle on own ship and follows the movement. Dragging to move the line, the circumference, or the center switches to Off centred."
+msgstr "Centred (CENT). Fixa a linha e o círculo no próprio navio e acompanha o movimento. Arrastar para mover a linha, a circunferência ou o centro passa para Off centred."
+
+msgid "OFF CENT"
+msgstr "OFF CENT"
+
+msgid "Off centred (OFF CENT). The line and the circle stay free on the chart and do not follow the ship."
+msgstr "Off centred (OFF CENT). A linha e o círculo ficam livres na carta e não seguem o navio."
+
+msgid "Parallel ruler"
+msgstr "Régua paralela"
+
+msgid "Draws a rhumb line at the true bearing."
+msgstr "Desenha uma loxodromia na marcação verdadeira."
+
+msgid "True bearing (°)"
+msgstr "Marcação verdadeira (°)"
+
+msgid "From 0.0° to 359.9°. 000° is true north and 090° is east. A point or a comma can be typed or pasted, without selecting the text."
+msgstr "De 0.0° a 359.9°. 000° é o norte verdadeiro e 090° é o leste. Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."
+
+msgid "Center"
+msgstr "Centralizar"
+
+msgid "Places the ruler at the center of the visible chart and turns it on. With the two kept together, it centers the dividers as well."
+msgstr "Coloca a régua no centro da carta visível e a liga. Com os dois juntos, centraliza o compasso também."
+
+msgid "Nautical dividers"
+msgstr "Compasso náutico"
+
+msgid "Draws a circle of constant geodesic distance."
+msgstr "Desenha um círculo de distância geodésica constante."
+
+msgid "Radius (NM)"
+msgstr "Raio (NM)"
+
+msgid "Nautical miles. Decimals are accepted, for example 0.50 or 2.50. A point or a comma can be typed or pasted, without selecting the text."
+msgstr "Milhas náuticas. Aceita decimais, por exemplo 0.50 ou 2.50. Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."
+
+msgid "Places the dividers at the center of the visible chart and turns them on. With the two kept together, it centers the ruler as well."
+msgstr "Coloca o compasso no centro da carta visível e o liga. Com os dois juntos, centraliza a régua também."
+

@@ -4,9 +4,11 @@
 #include "nav_geometry.h"
 #include "nav_session.h"
 
+#include <clocale>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <string>
 
 namespace {
@@ -1918,6 +1920,53 @@ void TestModeButtonAndErblIcon() {
 
 }  // namespace
 
+void TestDisplayedDecimalPoint() {
+    EXPECT(kDisplayedDecimalSeparator == '.');
+    EXPECT(FormatFixedDecimal(233.5, 1, kDisplayedDecimalSeparator) == "233.5");
+    EXPECT(FormatBearingPair(45) == "045.0\u00B0 / 225.0\u00B0");
+    EXPECT(FormatRadiusNm(2.5) == "2.5 NM");
+    EXPECT(FormatBearingPair(45).find(',') == std::string::npos);
+    EXPECT(FormatRadiusNm(0.5).find(',') == std::string::npos);
+
+    ToolSession tools;
+    tools.ruler_bearing_deg = 233.5;
+    tools.compass_radius_nm = 0.23;
+    tools.ruler_anchor = {-15.5, 8.25};
+    tools.compass_center = tools.ruler_anchor;
+    const char* keys[] = {"RulerBearing", "RulerLat", "RulerLon", "CompassRadiusNm", "CompassLat", "CompassLon"};
+    auto check = [&] {
+        const ConfigValues values = ExportPluginSettings(tools);
+        for (const char* key : keys) {
+            const std::string& text = values.at(key);
+            EXPECT(text.find(',') == std::string::npos);
+            EXPECT(text.find('.') != std::string::npos);
+        }
+        EXPECT(FormatBearingPair(45) == "045.0\u00B0 / 225.0\u00B0");
+        EXPECT(FormatRadiusNm(2.5) == "2.5 NM");
+    };
+    check();
+
+    const std::locale previous_cxx = std::locale::global(std::locale::classic());
+    const char* previous_c = std::setlocale(LC_ALL, nullptr);
+    const std::string saved_c = previous_c ? previous_c : "C";
+    const char* names[] = {"pt_BR.UTF-8", "pt_BR.utf8", "pt_BR", "pt_PT.UTF-8", "Portuguese_Brazil.1252"};
+    for (const char* name : names) {
+        try {
+            const std::locale loc(name);
+            std::locale::global(loc);
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (!std::setlocale(LC_ALL, name)) {
+            continue;
+        }
+        check();
+        break;
+    }
+    std::locale::global(previous_cxx);
+    std::setlocale(LC_ALL, saved_c.c_str());
+}
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -1937,6 +1986,7 @@ int main() {
     TestCenterChartDividers();
     TestDialogAndShipCentre();
     TestModeButtonAndErblIcon();
+    TestDisplayedDecimalPoint();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed == 0 ? 0 : 1;
 }

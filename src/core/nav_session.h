@@ -77,6 +77,10 @@ char DecimalSeparatorIn(const std::string& text, char fallback);
 // FormatFixedDecimal(233.0, 1, ',') == "233,0"; (2.5, 2, '.') == "2.50".
 std::string FormatFixedDecimal(double value, int digits, char separator);
 
+// Exibição de graus, milhas e do número já formatado nos campos. A digitação
+// e a colagem continuam aceitando '.' e ','.
+inline constexpr char kDisplayedDecimalSeparator = '.';
+
 // Liga ou desliga o acoplamento. Ao ligar, alinha na hora.
 // Se os dois já têm posição, a régua vai para o centro do compasso.
 // Se só a régua tem posição, o compasso vai para a régua.

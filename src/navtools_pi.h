@@ -93,8 +93,10 @@ private:
     void StopChartLockTimer();
     double LockNowSeconds() const;
     wxFont LabelFont() const;
+    void EnsureLocaleCatalog();
     int InstallToolbarTool();
 
+    bool m_locale_ready = false;
     int m_tool_id = -1;
     int m_center_dividers_id = -1;
     navtools::ChartClickCapture m_chart_click;

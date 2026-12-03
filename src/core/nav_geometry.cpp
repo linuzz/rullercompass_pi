@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 
 namespace navtools {
@@ -34,8 +35,14 @@ bool LiangBarsky(double origin, double delta, double min_bound, double max_bound
     return t0 <= t1;
 }
 
-std::string FormatDegrees(double rounded) {
+std::ostringstream EnglishNumberStream() {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
+    return out;
+}
+
+std::string FormatDegrees(double rounded) {
+    std::ostringstream out = EnglishNumberStream();
     out << std::fixed << std::setprecision(1) << std::setw(5) << std::setfill('0') << rounded;
     return out.str();
 }
@@ -93,7 +100,7 @@ std::string FormatRadiusNm(double radius_nm) {
     }
     double rounded = std::round(std::abs(radius_nm) * 100.0) / 100.0;
     int cents = static_cast<int>(std::round(rounded * 100.0));
-    std::ostringstream out;
+    std::ostringstream out = EnglishNumberStream();
     if (cents % 100 == 0) {
         out << (cents / 100);
     } else if (cents % 10 == 0) {

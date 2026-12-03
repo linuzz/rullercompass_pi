@@ -23,6 +23,8 @@
 #include <wx/textctrl.h>
 #include <wx/tglbtn.h>
 
+#include "navtools_i18n.h"
+
 namespace {
 
 wxString U8(const char* text) { return wxString::FromUTF8(text); }
@@ -275,14 +277,6 @@ private:
 
 namespace {
 
-char LocaleSeparator() {
-    const wxString info = wxLocale::GetInfo(wxLOCALE_DECIMAL_POINT, wxLOCALE_CAT_NUMBER);
-    if (!info.empty() && (info[0] == '.' || info[0] == ',')) {
-        return static_cast<char>(info[0]);
-    }
-    return '.';
-}
-
 std::size_t IndexOf(long pos, std::size_t length) {
     if (pos <= 0) {
         return 0;
@@ -353,10 +347,7 @@ public:
         return m_value;
     }
 
-    void SetValue(double value) {
-        const char separator = navtools::DecimalSeparatorIn(Utf8Of(m_text->GetValue()), m_separator);
-        ShowValue(value, separator, false);
-    }
+    void SetValue(double value) { ShowValue(value, navtools::kDisplayedDecimalSeparator, false); }
 
     void SetOnChange(std::function<void()> callback) { m_on_change = std::move(callback); }
 
@@ -438,17 +429,14 @@ private:
         if (m_internal) {
             return;
         }
-        const std::string text = Utf8Of(m_text->GetValue());
-        const char separator = navtools::DecimalSeparatorIn(text, m_separator);
         double parsed = m_value;
         ReadText(parsed);
-        ShowValue(parsed, separator, false);
+        ShowValue(parsed, navtools::kDisplayedDecimalSeparator, false);
         Notify();
     }
 
     void Step(int direction) {
-        const char separator = navtools::DecimalSeparatorIn(Utf8Of(m_text->GetValue()), m_separator);
-        ShowValue(GetValue() + direction * m_increment, separator, true);
+        ShowValue(GetValue() + direction * m_increment, navtools::kDisplayedDecimalSeparator, true);
         Notify();
     }
 
@@ -564,7 +552,7 @@ private:
 NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state)
     : wxFrame(parent,
               wxID_ANY,
-              U8("Ferramentas náuticas"),
+              _("Nautical tools"),
               wxDefaultPosition,
               wxDefaultSize,
                       wxCAPTION | wxCLOSE_BOX | wxFRAME_TOOL_WINDOW | (parent ? wxFRAME_FLOAT_ON_PARENT : 0)),
@@ -573,59 +561,58 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     auto* body = new wxPanel(this);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
-    m_together = new wxCheckBox(body, wxID_ANY, U8("Manter régua e compasso juntos"));
+    m_together = new wxCheckBox(body, wxID_ANY, _("Keep ruler and dividers together"));
     m_together->SetValue(state.keep_together);
-    m_together->SetToolTip(U8(
-        "A régua passa pelo centro do compasso. Arrastar a linha, a circunferência ou a cruz move os dois. "
-        "Com Alt, ou com ajustar raio/ângulo, a linha gira a marcação e a circunferência muda o raio. "
-        "Centralizar leva os dois ao centro da carta."));
+    m_together->SetToolTip(_(
+        "The ruler passes through the center of the dividers. Dragging the line, the circumference, or the cross "
+        "moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference "
+        "changes the radius. Center moves both to the center of the chart."));
     sizer->Add(m_together, 0, wxBOTTOM, 2);
 
-    m_snap = new wxCheckBox(body, wxID_ANY, U8("Grudar na tangente/centro (ou Shift)"));
+    m_snap = new wxCheckBox(body, wxID_ANY, _("Snap to tangent/center (or Shift)"));
     m_snap->SetValue(state.snap_enabled);
-    m_snap->SetToolTip(U8(
-        "Com as duas ferramentas soltas, a régua gruda no centro ou na tangente do compasso, "
-        "e o compasso gruda na linha. Segure Shift para grudar só nesse arraste. "
-        "Não age enquanto Alt ou ajustar raio/ângulo está girando a linha ou mudando o raio."));
+    m_snap->SetToolTip(_(
+        "With the two tools separate, the ruler snaps to the center or the tangent of the dividers, and the "
+        "dividers snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust "
+        "radius/angle, is rotating the line or changing the radius."));
     sizer->Add(m_snap, 0, wxBOTTOM, 2);
 
-    m_adjust = new wxCheckBox(body, wxID_ANY, U8("Ajustar raio/ângulo ao arrastar (ou Alt)"));
+    m_adjust = new wxCheckBox(body, wxID_ANY, _("Adjust radius/angle while dragging (or Alt)"));
     m_adjust->SetValue(state.adjust_on_drag);
-    m_adjust->SetToolTip(U8(
-        "Arrastar a circunferência muda o raio e arrastar a linha gira a marcação verdadeira "
-        "em torno da âncora. A cruz continua movendo o centro. "
-        "Desmarcado, segure Alt para ajustar só nesse arraste. A opção fica gravada."));
+    m_adjust->SetToolTip(_(
+        "Dragging the circumference changes the radius, and dragging the line rotates the true bearing about the "
+        "anchor. The cross keeps moving the center. When this is off, hold Alt to adjust for that drag only. The "
+        "option is saved."));
     sizer->Add(m_adjust, 0, wxBOTTOM, 2);
 
-    m_chart_lock = new wxCheckBox(body, wxID_ANY, U8("Travar na carta (ou Ctrl)"));
+    m_chart_lock = new wxCheckBox(body, wxID_ANY, _("Lock on the chart (or Ctrl)"));
     m_chart_lock->SetValue(false);
-    m_chart_lock->SetToolTip(U8(
-        "O clique atravessa a régua e o compasso e seleciona o objeto da carta. "
-        "Segure Ctrl para travar só enquanto a tecla está presa. "
-        "Marcado, solta sozinho depois de 10 minutos e não fica gravado."));
+    m_chart_lock->SetToolTip(_(
+        "The click passes through the ruler and the dividers and selects the chart object. Hold Ctrl to lock only "
+        "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
     sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
 
     auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
-    m_cent = new ShipCentreButton(body, U8("CENT"), true);
-    m_cent->SetToolTip(U8(
-        "Centred (CENT). Fixa a linha e o círculo no próprio navio e acompanha o movimento. "
-        "Arrastar para mover a linha, a circunferência ou o centro passa para Off centred."));
-    m_offcent = new ShipCentreButton(body, U8("OFF CENT"), false);
+    m_cent = new ShipCentreButton(body, _("CENT"), true);
+    m_cent->SetToolTip(_(
+        "Centred (CENT). Fixes the line and the circle on own ship and follows the movement. Dragging to move the "
+        "line, the circumference, or the center switches to Off centred."));
+    m_offcent = new ShipCentreButton(body, _("OFF CENT"), false);
     m_offcent->SetValue(true);
-    m_offcent->SetToolTip(U8(
-        "Off centred (OFF CENT). A linha e o círculo ficam livres na carta e não seguem o navio."));
+    m_offcent->SetToolTip(_(
+        "Off centred (OFF CENT). The line and the circle stay free on the chart and do not follow the ship."));
     mode_row->Add(m_cent, 0, wxRIGHT, 6);
     mode_row->Add(m_offcent, 0);
     sizer->Add(mode_row, 0, wxBOTTOM, 8);
 
-    m_ruler = new wxCheckBox(body, wxID_ANY, U8("Régua paralela"));
+    m_ruler = new wxCheckBox(body, wxID_ANY, _("Parallel ruler"));
     m_ruler->SetValue(state.ruler_enabled);
-    m_ruler->SetToolTip(U8("Desenha uma loxodromia na marcação verdadeira."));
+    m_ruler->SetToolTip(_("Draws a rhumb line at the true bearing."));
     sizer->Add(m_ruler, 0, wxBOTTOM, 2);
 
-    const char separator = LocaleSeparator();
+    const char separator = navtools::kDisplayedDecimalSeparator;
 
-    sizer->Add(new wxStaticText(body, wxID_ANY, U8("Marcação verdadeira (°)")), 0, wxTOP, 2);
+    sizer->Add(new wxStaticText(body, wxID_ANY, _("True bearing (°)")), 0, wxTOP, 2);
     auto* bearing_row = new wxBoxSizer(wxHORIZONTAL);
     m_bearing = new DecimalSpin(body,
                                 0.0,
@@ -634,13 +621,14 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
                                 0.1,
                                 1,
                                 separator);
-    m_bearing->AssignTip(U8(
-        "De 0,0° a 359,9°. 000° é o norte verdadeiro e 090° é o leste. "
-        "Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."));
+    m_bearing->AssignTip(_(
+        "From 0.0° to 359.9°. 000° is true north and 090° is east. A point or a comma can be typed or pasted, "
+        "without selecting the text."));
     bearing_row->Add(m_bearing, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-    m_ruler_center = new wxButton(body, wxID_ANY, U8("Centralizar"));
-    m_ruler_center->SetToolTip(U8(
-        "Coloca a régua no centro da carta visível e a liga. Com os dois juntos, centraliza o compasso também."));
+    m_ruler_center = new wxButton(body, wxID_ANY, _("Center"));
+    m_ruler_center->SetToolTip(_(
+        "Places the ruler at the center of the visible chart and turns it on. With the two kept together, it "
+        "centers the dividers as well."));
     bearing_row->Add(m_ruler_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(bearing_row, 0, wxTOP, 2);
     m_bearing_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
@@ -648,12 +636,12 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 
     sizer->AddSpacer(10);
 
-    m_compass = new wxCheckBox(body, wxID_ANY, U8("Compasso náutico"));
+    m_compass = new wxCheckBox(body, wxID_ANY, _("Nautical dividers"));
     m_compass->SetValue(state.compass_enabled);
-    m_compass->SetToolTip(U8("Desenha um círculo de distância geodésica constante."));
+    m_compass->SetToolTip(_("Draws a circle of constant geodesic distance."));
     sizer->Add(m_compass, 0, wxBOTTOM, 2);
 
-    sizer->Add(new wxStaticText(body, wxID_ANY, U8("Raio (NM)")), 0, wxTOP, 2);
+    sizer->Add(new wxStaticText(body, wxID_ANY, _("Radius (NM)")), 0, wxTOP, 2);
     auto* radius_row = new wxBoxSizer(wxHORIZONTAL);
     m_radius = new DecimalSpin(body,
                                0.01,
@@ -662,13 +650,14 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
                                0.1,
                                2,
                                separator);
-    m_radius->AssignTip(U8(
-        "Milhas náuticas. Aceita decimais, por exemplo 0,50 ou 2.50. "
-        "Dá para digitar ou colar ponto e vírgula, sem selecionar o texto."));
+    m_radius->AssignTip(_(
+        "Nautical miles. Decimals are accepted, for example 0.50 or 2.50. A point or a comma can be typed or "
+        "pasted, without selecting the text."));
     radius_row->Add(m_radius, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-    m_compass_center = new wxButton(body, wxID_ANY, U8("Centralizar"));
-    m_compass_center->SetToolTip(U8(
-        "Coloca o compasso no centro da carta visível e o liga. Com os dois juntos, centraliza a régua também."));
+    m_compass_center = new wxButton(body, wxID_ANY, _("Center"));
+    m_compass_center->SetToolTip(_(
+        "Places the dividers at the center of the visible chart and turns them on. With the two kept together, it "
+        "centers the ruler as well."));
     radius_row->Add(m_compass_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(radius_row, 0, wxTOP, 2);
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
@@ -816,11 +805,11 @@ void NavToolsPanel::SetShipCentreMode(bool centred) {
 
 void NavToolsPanel::RestyleShipCentreButtons() {
     if (m_cent) {
-        m_cent->SetLabel(U8("CENT"));
+        m_cent->SetLabel(_("CENT"));
         m_cent->Refresh();
     }
     if (m_offcent) {
-        m_offcent->SetLabel(U8("OFF CENT"));
+        m_offcent->SetLabel(_("OFF CENT"));
         m_offcent->Refresh();
     }
 }

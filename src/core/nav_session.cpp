@@ -2,8 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
+#include <locale>
+#include <sstream>
 #include <string>
 
 namespace navtools {
@@ -18,9 +19,13 @@ std::string FormatDouble(double value) {
     if (!std::isfinite(value)) {
         value = 0.0;
     }
-    char buffer[64];
-    std::snprintf(buffer, sizeof(buffer), "%.17g", value);
-    return buffer;
+    // O stream padrão seguiria o locale e gravaria vírgula em português.
+    // O valor fica com ponto, no padrão inglês. A leitura continua aceitando vírgula.
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.precision(17);
+    out << value;
+    return out.str();
 }
 
 std::string Trim(std::string text) {
