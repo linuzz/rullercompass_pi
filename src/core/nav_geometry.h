@@ -187,6 +187,13 @@ Vec2 MovedAnchorPixel(Vec2 anchor_px, Vec2 grab_px, Vec2 mouse_px);
 
 using Unprojector = std::function<LatLon(Vec2)>;
 
+// `coarse` pode ser a inversa do pixel inteiro mais próximo: GetCanvasLLPix só
+// recebe wxPoint. Sem este ajuste, a lat/lon gravada é a do pixel vizinho e,
+// ao redesenhar com a projeção em ponto flutuante, a reta fica até meio pixel
+// fora da cruz ou da tangente. Em zoom out o círculo ocupa poucos pixels e
+// essa folga aparece. O resultado é levado de volta a `pixel` por `project`.
+LatLon MatchProjectedPixel(Vec2 pixel, LatLon coarse, const Projector& project);
+
 LatLon DragGeographicAnchor(LatLon anchor,
                             Vec2 grab_px,
                             Vec2 mouse_px,

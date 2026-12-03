@@ -806,6 +806,98 @@ std::vector<Vec2> ProjectRing(LatLon center, double radius_nm, int segments, con
 
 }  // namespace
 
+LatLon MatchProjectedPixel(Vec2 pixel, LatLon coarse, const Projector& project) {
+    if (!project || !std::isfinite(pixel.x) || !std::isfinite(pixel.y) || !std::isfinite(coarse.lat) ||
+        !std::isfinite(coarse.lon)) {
+        return coarse;
+    }
+    LatLon current = coarse;
+    LatLon best = coarse;
+    double best_error = std::numeric_limits<double>::infinity();
+    for (int iter = 0; iter < 8; ++iter) {
+        const Vec2 got = project(current);
+        if (!std::isfinite(got.x) || !std::isfinite(got.y)) {
+            return best;
+        }
+        const Vec2 error{pixel.x - got.x, pixel.y - got.y};
+        const double miss = std::hypot(error.x, error.y);
+        if (miss < best_error) {
+            best_error = miss;
+            best = current;
+        }
+        if (miss <= 1e-6) {
+            return current;
+        }
+        auto column = [&](double dlat, double dlon) {
+            const LatLon probe{current.lat + dlat, NormalizeLongitude(current.lon + dlon)};
+            return project(probe) - got;
+        };
+        double dlat = 1e-6;
+        double dlon = 1e-6;
+        Vec2 lat_step = column(dlat, 0.0);
+        Vec2 lon_step = column(0.0, dlon);
+        for (int grow = 0; grow < 20 && std::hypot(lat_step.x, lat_step.y) < 0.5 && std::abs(dlat) < 1.0; ++grow) {
+            dlat *= 2.0;
+            lat_step = column(dlat, 0.0);
+        }
+        for (int grow = 0; grow < 20 && std::hypot(lon_step.x, lon_step.y) < 0.5 && std::abs(dlon) < 1.0; ++grow) {
+            dlon *= 2.0;
+            lon_step = column(0.0, dlon);
+        }
+        for (int shrink = 0; shrink < 20 && std::hypot(lat_step.x, lat_step.y) > 4.0 && std::abs(dlat) > 1e-12; ++shrink) {
+            dlat *= 0.5;
+            lat_step = column(dlat, 0.0);
+        }
+        for (int shrink = 0; shrink < 20 && std::hypot(lon_step.x, lon_step.y) > 4.0 && std::abs(dlon) > 1e-12; ++shrink) {
+            dlon *= 0.5;
+            lon_step = column(0.0, dlon);
+        }
+        if (!std::isfinite(lat_step.x) || !std::isfinite(lat_step.y) || !std::isfinite(lon_step.x) ||
+            !std::isfinite(lon_step.y) || !(std::abs(dlat) > 0.0) || !(std::abs(dlon) > 0.0)) {
+            return best;
+        }
+        const double j00 = lat_step.x / dlat;
+        const double j10 = lat_step.y / dlat;
+        const double j01 = lon_step.x / dlon;
+        const double j11 = lon_step.y / dlon;
+        const double det = j00 * j11 - j01 * j10;
+        if (!std::isfinite(det) || std::abs(det) < 1e-18) {
+            return best;
+        }
+        const double step_lat = (error.x * j11 - j01 * error.y) / det;
+        const double step_lon = (j00 * error.y - j10 * error.x) / det;
+        if (!std::isfinite(step_lat) || !std::isfinite(step_lon)) {
+            return best;
+        }
+        double scale = 1.0;
+        bool improved = false;
+        LatLon next = current;
+        for (int damp = 0; damp < 8; ++damp) {
+            next.lat = current.lat + step_lat * scale;
+            next.lon = NormalizeLongitude(current.lon + step_lon * scale);
+            if (!(std::abs(next.lat) < 84.0)) {
+                scale *= 0.5;
+                continue;
+            }
+            const Vec2 next_px = project(next);
+            if (!std::isfinite(next_px.x) || !std::isfinite(next_px.y)) {
+                scale *= 0.5;
+                continue;
+            }
+            if (std::hypot(pixel.x - next_px.x, pixel.y - next_px.y) < miss) {
+                improved = true;
+                break;
+            }
+            scale *= 0.5;
+        }
+        if (!improved) {
+            return best;
+        }
+        current = next;
+    }
+    return best;
+}
+
 LatLon SnapRulerToCompass(LatLon proposed_anchor,
                           double bearing_deg,
                           LatLon compass_center,
@@ -830,7 +922,8 @@ LatLon SnapRulerToCompass(LatLon proposed_anchor,
         return proposed_anchor;
     }
     const Vec2 snapped = anchor_px + normal * (choice.offset - proposed);
-    return unproject(snapped);
+    // unproject pode ser GetCanvasLLPix(wxPoint) e perder a fração do pixel.
+    return MatchProjectedPixel(snapped, unproject(snapped), project);
 }
 
 LatLon SnapCompassToRuler(LatLon proposed_center,
@@ -865,7 +958,10 @@ LatLon SnapCompassToRuler(LatLon proposed_center,
     }
 
     LatLon current = proposed_center;
-    for (int iter = 0; iter < 3; ++iter) {
+    // O raio em pixels muda com a latitude. Em zoom out, levar o centro até a
+    // tangente percorre muita milha e a escala Mercator muda no caminho; cada
+    // passo reavalia o contorno nesse novo centro até a folga sumir.
+    for (int iter = 0; iter < 8; ++iter) {
         const NormalSpan span = iter == 0 ? first : support_at(current);
         double target = 0.0;
         if (choice.target == SnapTarget::MinSide) {
@@ -875,7 +971,12 @@ LatLon SnapCompassToRuler(LatLon proposed_center,
         }
         const Vec2 center_px = project(current);
         const double offset = signed_offset(center_px);
-        current = unproject(center_px + normal * (target - offset));
+        const double correction = target - offset;
+        const Vec2 snapped = center_px + normal * correction;
+        current = MatchProjectedPixel(snapped, unproject(snapped), project);
+        if (std::abs(correction) < 1e-5) {
+            break;
+        }
     }
     return current;
 }
