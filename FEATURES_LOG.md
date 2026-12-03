@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.6 (PRs #1 a #8 e o PR #10) e no pedido da 1.0.7. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e no pedido da 1.0.8. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -35,8 +35,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - O diálogo **Ferramentas náuticas** não tem mais o texto de rodapé, e o tamanho acompanha o que ficou. Ver [1.0.7, diálogo](#v107-dialogo). Substitui a frase da 1.0.5 que pedia esse texto.
 - Fechar o diálogo ou soltar o botão da barra esconde a linha e o círculo, sincroniza o botão e devolve o clique à carta. Ver [1.0.7, diálogo](#v107-dialogo).
 - Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
-- O botão da barra é o símbolo **ERBL** em cinza-claro, sem fundo, nos estados normal, rollover e toggled. Ver [1.0.7, ícone](#v107-erbl).
-- **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada.
+- O botão da barra é o símbolo **ERBL** em cinza-claro, sem fundo, nos estados normal, rollover e toggled. Ver [1.0.7, ícone](#v107-erbl). Na 1.0.8 o estado não selecionado deixa de mostrar o símbolo antigo que a cache do OpenCPN ainda servia. Ver [1.0.8, ícones](#v108-icones).
+- **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. No Windows o traço desses botões fica transparente e centrado dentro do botão. Ver [1.0.8, ícones](#v108-icones).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -269,6 +269,17 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 - O botão ativo fica destacado (toggle pressionado e rótulo em negrito) e cada um tem tooltip com o nome oficial e o que faz.
 - Abrir o diálogo começa sempre em **OFF CENT**. O modo não é gravado no `wxFileConfig` e não volta marcado numa abertura seguinte nem na sessão seguinte.
 - Em **CENT**, arrastar para mover a linha, a circunferência ou o centro passa sozinho para **OFF CENT**, e esse arraste move as ferramentas como de costume. Ajustar o raio ou a marcação (Alt ou o checkbox de ajuste) não solta o navio. **Centralizar** e **Center chart dividers here**, com **CENT** ainda ativo e com fix válido, não tiram as âncoras do navio.
+
+<a id="v108-icones"></a>
+
+### 1.0.8 — ícone da barra em todos os estados e botões CENT / OFF CENT
+
+**Estado:** em vigor. A versão passa de `1.0.7` para `1.0.8`. Não substitui o símbolo [ERBL](#v107-erbl) nem os modos [CENT / OFF CENT](#v107-cent): faz esses dois pedidos aparecerem como foram descritos.
+
+**Pedido:** no Windows (OpenCPN Win32, wxWidgets 3.2.8), a `1.0.7` ainda mostrava o ícone antigo quando o botão da barra não estava selecionado, e os símbolos `CENT` e `OFF CENT` saíam da borda superior do botão com um retângulo branco.
+
+- O símbolo **ERBL** aparece em todos os estados da barra: normal (não selecionado), rollover e toggled. Fundo transparente, cinza-claro monocromático, no jeito dos outros ícones da barra. O estado normal não reutiliza o arquivo `navtools_pi_toolbar.svg`, porque o OpenCPN guarda o PNG renderizado pelo caminho do arquivo e esse nome ainda tinha o quadrado branco com círculo azul e linha laranja. O nome do SVG leva a versão do plugin. O ícone do gerenciador (`GetPlugInBitmap`) e o fallback de `InsertPlugInTool` são o mesmo ERBL, sem o XPM antigo. O tarball leva os três SVG (normal, rollover e toggled), todos ERBL.
+- Nos botões **CENT** e **OFF CENT**, o traço não tem retângulo opaco: o fundo do botão, azul quando selecionado, aparece em volta do símbolo. O ícone e o texto ficam centralizados dentro do botão, com margem nas quatro bordas, no Windows.
 
 <a id="este-log"></a>
 

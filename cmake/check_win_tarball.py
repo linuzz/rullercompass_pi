@@ -27,6 +27,8 @@ def main(argv: list[str]) -> int:
             f"{top}/metadata.xml",
             f"{top}/plugins/navtools_pi.dll",
             f"{top}/plugins/navtools_pi/data/toolbar.svg",
+            f"{top}/plugins/navtools_pi/data/toolbar_rollover.svg",
+            f"{top}/plugins/navtools_pi/data/toolbar_toggled.svg",
         }
         missing = sorted(expected - set(names))
         if missing:

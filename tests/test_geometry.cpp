@@ -1,4 +1,6 @@
+#include "erbl_icon.h"
 #include "label_texture.h"
+#include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 
@@ -1850,6 +1852,70 @@ void TestDialogAndShipCentre() {
     EXPECT(stern.y < 0.0);
 }
 
+int CoverageIn(const unsigned char* coverage, int x0, int y0, int x1, int y1, int threshold) {
+    int count = 0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            if (coverage[y * navtools::kErblIconSize + x] > threshold) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+bool InsideButton(const ModeButtonLayout& layout, int width, int height, int margin) {
+    const bool icon = layout.icon_x >= margin && layout.icon_y >= margin &&
+                      layout.icon_x + layout.icon_side <= width - margin &&
+                      layout.icon_y + layout.icon_side <= height - margin;
+    const bool text = layout.text_x >= margin && layout.text_y >= margin &&
+                      layout.text_x + layout.text_w <= width - margin &&
+                      layout.text_y + layout.text_h <= height - margin;
+    const bool order = layout.icon_y + layout.icon_side <= layout.text_y;
+    return icon && text && order && layout.icon_side > 0;
+}
+
+void TestModeButtonAndErblIcon() {
+    constexpr int kMargin = 8;
+    constexpr int kGap = 4;
+    constexpr int kIcon = 36;
+    constexpr int kTextH = 16;
+    const int wide = 70;
+    const int wide_w = std::max(kIcon, wide) + 2 * kMargin;
+    const int height = kIcon + kGap + kTextH + 2 * kMargin;
+    const ModeButtonLayout off = LayoutModeButton(wide_w, height, wide, kTextH, kMargin, kGap, kIcon);
+    EXPECT(InsideButton(off, wide_w, height, kMargin));
+    EXPECT(off.icon_y == kMargin);
+    EXPECT(off.text_y + off.text_h == height - kMargin);
+    EXPECT(off.text_x == (wide_w - wide) / 2);
+    EXPECT(off.icon_x == off.text_x + (wide - off.icon_side) / 2);
+    EXPECT(off.text_y >= off.icon_y + off.icon_side + kGap);
+
+    constexpr int kNarrow = 20;
+    const int narrow_w = std::max(kIcon, kNarrow) + 2 * kMargin;
+    const ModeButtonLayout cent = LayoutModeButton(narrow_w, height, kNarrow, kTextH, kMargin, kGap, kIcon);
+    EXPECT(InsideButton(cent, narrow_w, height, kMargin));
+    EXPECT(cent.text_x == (narrow_w - kNarrow) / 2);
+    EXPECT(cent.icon_x == kMargin);
+
+    const ModeButtonLayout tight = LayoutModeButton(40, 40, 20, 12, 4, 2, 36);
+    EXPECT(InsideButton(tight, 40, 40, 4));
+    EXPECT(tight.icon_side < 36);
+    EXPECT(tight.text_y >= tight.icon_y + tight.icon_side);
+
+    unsigned char coverage[navtools::kErblIconSize * navtools::kErblIconSize];
+    navtools::RasterErblIcon(coverage);
+    EXPECT(CoverageIn(coverage, 0, 0, 32, 8, 0) == 0);
+    EXPECT(CoverageIn(coverage, 0, 24, 32, 32, 0) == 0);
+    EXPECT(CoverageIn(coverage, 0, 10, 8, 22, 128) > 8);
+    EXPECT(CoverageIn(coverage, 24, 10, 32, 22, 128) > 8);
+    EXPECT(CoverageIn(coverage, 0, 0, 32, 32, 128) < 32 * 16);
+    EXPECT(coverage[0] == 0);
+    EXPECT(coverage[31] == 0);
+    EXPECT(coverage[31 * 32] == 0);
+    EXPECT(coverage[31 * 32 + 31] == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1870,6 +1936,7 @@ int main() {
     TestChartLock();
     TestCenterChartDividers();
     TestDialogAndShipCentre();
+    TestModeButtonAndErblIcon();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed == 0 ? 0 : 1;
 }

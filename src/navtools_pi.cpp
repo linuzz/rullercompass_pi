@@ -1,6 +1,6 @@
 #include "navtools_pi.h"
 
-#include "navtools_icon.xpm"
+#include "erbl_icon.h"
 #include "overlay_draw.h"
 
 #include <wx/app.h>
@@ -8,6 +8,7 @@
 #include <wx/fileconf.h>
 #include <wx/filename.h>
 #include <wx/geometry.h>
+#include <wx/image.h>
 #include <wx/menu.h>
 #include <wx/timer.h>
 #include <wx/window.h>
@@ -60,6 +61,15 @@ navtools::LatLon UnprojectPixel(PlugIn_ViewPort* viewport, navtools::Vec2 pixel)
     return {lat, lon};
 }
 
+// O OpenCPN grava o PNG do LoadSVG numa cache cujo nome é só o caminho do
+// arquivo. Até a 1.0.6 o estado normal ia para navtools_pi_toolbar.svg com o
+// símbolo antigo; a 1.0.7 trocou o desenho e o estado não selecionado continuou
+// a servir esse PNG. O nome leva a versão para a cache não reaproveitar o ícone velho.
+wxString ToolbarSvgFile(const char* state) {
+    return wxString::FromUTF8("navtools_") + wxString::FromUTF8(NAVTOOLS_VERSION) + "_" +
+           wxString::FromUTF8(state) + ".svg";
+}
+
 wxString WriteToolbarSvg(const wxString& file_name, const char* fill) {
     wxFileName file(wxFileName::GetTempDir(), file_name);
     wxFile output(file.GetFullPath(), wxFile::write);
@@ -69,6 +79,23 @@ wxString WriteToolbarSvg(const wxString& file_name, const char* fill) {
         output.Close();
     }
     return file.GetFullPath();
+}
+
+wxBitmap MakeErblBitmap() {
+    unsigned char coverage[navtools::kErblIconSize * navtools::kErblIconSize];
+    navtools::RasterErblIcon(coverage);
+    wxImage image(navtools::kErblIconSize, navtools::kErblIconSize);
+    image.InitAlpha();
+    unsigned char* rgb = image.GetData();
+    unsigned char* alpha = image.GetAlpha();
+    constexpr unsigned char kGray = 0xE0;
+    for (int i = 0; i < navtools::kErblIconSize * navtools::kErblIconSize; ++i) {
+        rgb[i * 3] = kGray;
+        rgb[i * 3 + 1] = kGray;
+        rgb[i * 3 + 2] = kGray;
+        alpha[i] = coverage[i];
+    }
+    return wxBitmap(image);
 }
 
 #if defined(__WXMSW__)
@@ -156,7 +183,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 7; }
+int navtools_pi::GetPlugInVersionPatch() { return 8; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -164,7 +191,7 @@ const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
 wxBitmap* navtools_pi::GetPlugInBitmap() {
     static wxBitmap* bitmap = nullptr;
     if (!bitmap) {
-        bitmap = new wxBitmap(navtools_xpm);
+        bitmap = new wxBitmap(MakeErblBitmap());
     }
     return bitmap;
 }
@@ -941,13 +968,14 @@ wxFont navtools_pi::LabelFont() const {
 }
 
 int navtools_pi::InstallToolbarTool() {
-    const wxString normal = WriteToolbarSvg("navtools_pi_toolbar.svg", "#E0E0E0");
-    const wxString rollover = WriteToolbarSvg("navtools_pi_toolbar_rollover.svg", "#FFFFFF");
-    const wxString toggled = WriteToolbarSvg("navtools_pi_toolbar_toggled.svg", "#F4F4F4");
+    const wxString normal = WriteToolbarSvg(ToolbarSvgFile("normal"), "#E0E0E0");
+    const wxString rollover = WriteToolbarSvg(ToolbarSvgFile("rollover"), "#FFFFFF");
+    const wxString toggled = WriteToolbarSvg(ToolbarSvgFile("toggled"), "#F4F4F4");
     const wxString tip = U8("Ferramentas náuticas");
     const wxString help = U8("Abre a régua paralela e o compasso náutico");
     int tool_id = -1;
-    if (!normal.empty() && wxFileName::FileExists(normal)) {
+    if (!normal.empty() && wxFileName::FileExists(normal) && wxFileName::FileExists(rollover) &&
+        wxFileName::FileExists(toggled)) {
         tool_id = InsertPlugInToolSVG(tip, normal, rollover, toggled, wxITEM_CHECK, tip, help, nullptr, -1, 0, this);
     }
     if (tool_id <= 0) {
