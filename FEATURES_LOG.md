@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9 e da 1.0.10. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10 e da 1.0.11. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -28,7 +28,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
 - Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
 - Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
-- Menu de contexto da carta com **Center chart dividers here** em inglês e em idioma sem tradução. Em português, o texto visível é o da [1.0.9](#v109-i18n). Ver [1.0.4](#v104-menu).
+- Menu de contexto da carta com **Center ERBL here**. Em português, **Centralizar ERBL aqui**. O clique centraliza a régua (EBL) e o compasso (VRM) nesse ponto, mesmo soltos, passa de **CENT** para **OFF CENT** e abre o diálogo sem trocar o ponto pelo centro do viewport. Ver [1.0.11, menu](#v111-menu). Substitui o texto e o efeito da [1.0.4](#v104-menu).
 - Direção da régua pela projeção Mercator exata, estável no zoom. Ver [1.0.5, direção](#v105-direcao).
 - Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o checkbox correspondente. Ver [1.0.5, arraste](#v105-arraste). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
 - Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). No Windows, digitar e colar a vírgula funciona desde a [1.0.6](#v106-virgula), entregue no PR #10.
@@ -37,7 +37,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
 - O botão da barra é o símbolo **ERBL**. No estado normal a chapa é a cor da barra e as letras são o cinza dos ícones nativos; rollover e toggled têm destaque legível. Ver [1.0.10, ícone](#v110-erbl). Substitui o fundo transparente e as cores da [1.0.7](#v107-erbl) e da [1.0.8](#v108-icones). O nome do SVG continua levando a versão, e o ícone do Plugin Manager continua o ERBL de fundo transparente.
 - **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. No Windows o traço desses botões fica transparente e centrado dentro do botão. Ver [1.0.8, ícones](#v108-icones).
-- A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n).
+- A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **EBL**, **VRM**, **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n) e [1.0.11, siglas](#v111-siglas).
+- Os textos da interface que nomeiam a régua levam **(EBL)** e os que nomeiam o compasso levam **(VRM)**, em inglês e em português. Ver [1.0.11, siglas](#v111-siglas).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
@@ -124,7 +125,7 @@ O que permanece:
 
 **Estado:** em vigor. A versão passou de `1.0.2` para `1.0.3`.
 
-**Pedido:** checkbox no painel **Ferramentas náuticas**, em português, com o texto **Manter régua e compasso juntos**, gravado no `wxFileConfig` junto com as demais configurações.
+**Pedido:** checkbox no painel **Ferramentas náuticas**, em português, com o texto **Manter régua e compasso juntos**, gravado no `wxFileConfig` junto com as demais configurações. O texto visível passou a **Manter régua (EBL) e compasso (VRM) juntos** na [1.0.11](#v111-siglas). O que a checkbox faz continua o desta seção.
 
 - Marcado, alinha imediatamente os dois no mesmo ponto geográfico: a régua passa pelo centro do compasso. Se só a régua já tinha posição, o compasso vai até ela.
 - Arrastar a régua move o centro do compasso e mantém o raio.
@@ -169,9 +170,9 @@ Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter 
 
 ### 1.0.4 — Center chart dividers here (PR #7)
 
-**Estado:** em vigor. A versão passou de `1.0.3` para `1.0.4`. A partir da [1.0.9](#v109-i18n), o texto visível segue o idioma do OpenCPN. Em inglês, e em qualquer idioma sem tradução, continua este texto exato. Em português (`pt_BR` / `pt`) aparece a tradução.
+**Estado:** em vigor quanto à instalação do item, à captura da coordenada do `RightDown` (também com a trava ou `Ctrl`) e ao fato de a tela atualizar e a posição gravar. O texto do item, centralizar só o compasso (e a régua só com o acoplamento) e não abrir o diálogo foram **substituídos** pela [1.0.11](#v111-menu).
 
-**Pedido:** opção no menu de contexto (botão direito na carta) com o texto exato `Center chart dividers here`.
+**Pedido:** opção no menu de contexto (botão direito na carta) com o texto exato `Center chart dividers here`. Esse texto e o efeito descrito abaixo deixaram de valer na [1.0.11](#v111-menu).
 
 - O item entra no menu de contexto da carta em `Init()` (`AddCanvasContextMenuItem`) e sai em `DeInit()` (`RemoveCanvasContextMenuItem`). `OnContextMenuItemCallback` trata o id, com as capacidades necessárias (`WANTS_CURSOR_LATLON` e a instalação de itens de menu de contexto).
 - A coordenada é a do ponto em que o botão direito foi clicado na carta, não a do cursor que o OpenCPN continua atualizando enquanto o mouse se move sobre o menu. O clique é capturado no `RightDown`, com a conversão da carta, também com **Travar na carta** ou `Ctrl` ativos, sem consumir o botão direito. `SetCursorLatLon` só serve de fallback.
@@ -240,7 +241,7 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 - Retirar o bloco de texto no final do diálogo **Ferramentas náuticas**, o que começava com "Arraste a linha, a circunferência ou a cruz para mover..." e terminava com "...Nos números, ponto e vírgula valem os dois, digitados ou colados." O diálogo fica no tamanho do que sobrou, sem faixa vazia no rodapé. Isto substitui a frase da [1.0.5](#v105-arraste) que pedia esse texto. O arraste em si continua o da 1.0.5.
 - Fechar o diálogo (o X) ou desmarcar o botão do plugin na barra do OpenCPN esconde a linha da régua e o círculo do compasso. O botão da barra fica marcado com a janela aberta e desmarcado com a janela fechada. Enquanto a janela está fechada, o plugin não consome clique nem arraste na carta. O botão direito continua abrindo o menu e gravando a coordenada, como na [1.0.4](#v104-menu).
-- Abrir o diálogo pelo botão da barra mostra a linha e o círculo, os dois ligados, no centro do viewport atual. A marcação, o raio, o acoplamento, o snap e o ajuste não mudam. Com a janela já aberta, **Régua paralela**, **Compasso náutico** e **Centralizar** continuam como antes. Se o OpenCPN reabre com a janela que tinha ficado aberta, as âncoras gravadas voltam; esse restauro não é uma abertura nova pelo botão.
+- Abrir o diálogo pelo botão da barra mostra a linha e o círculo, os dois ligados, no centro do viewport atual. A marcação, o raio, o acoplamento, o snap e o ajuste não mudam. Com a janela já aberta, **Régua paralela**, **Compasso náutico** e **Centralizar** continuam como antes. Os nomes visíveis da régua e do compasso passaram a levar **(EBL)** e **(VRM)** na [1.0.11](#v111-siglas); a ação de cada controle continua esta. Se o OpenCPN reabre com a janela que tinha ficado aberta, as âncoras gravadas voltam; esse restauro não é uma abertura nova pelo botão.
 
 <a id="v107-erbl"></a>
 
@@ -270,7 +271,7 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 - **Off centred (`OFF CENT`).** A mira de quatro traços fica deslocada para cima-esquerda e o casco para baixo-direita. A linha e o círculo ficam livres na carta.
 - O botão ativo fica destacado (toggle pressionado e rótulo em negrito) e cada um tem tooltip com o nome oficial e o que faz.
 - Abrir o diálogo começa sempre em **OFF CENT**. O modo não é gravado no `wxFileConfig` e não volta marcado numa abertura seguinte nem na sessão seguinte.
-- Em **CENT**, arrastar para mover a linha, a circunferência ou o centro passa sozinho para **OFF CENT**, e esse arraste move as ferramentas como de costume. Ajustar o raio ou a marcação (Alt ou o checkbox de ajuste) não solta o navio. **Centralizar** e **Center chart dividers here**, com **CENT** ainda ativo e com fix válido, não tiram as âncoras do navio.
+- Em **CENT**, arrastar para mover a linha, a circunferência ou o centro passa sozinho para **OFF CENT**, e esse arraste move as ferramentas como de costume. Ajustar o raio ou a marcação (Alt ou o checkbox de ajuste) não solta o navio. **Centralizar**, com **CENT** ainda ativo e com fix válido, não tira as âncoras do navio. A frase em que **Center chart dividers here** também não tirava as âncoras foi **substituída** pela [1.0.11](#v111-menu): esse item passa a **OFF CENT**.
 
 <a id="v108-icones"></a>
 
@@ -303,12 +304,12 @@ Entram na tradução o título do diálogo, os rótulos dos botões e dos checkb
 
 Ficam iguais nos dois idiomas:
 
-- **ERBL**, no ícone da barra.
+- **ERBL**, no ícone da barra. **EBL** e **VRM** entraram nessa lista na [1.0.11](#v111-siglas) e também não se traduzem.
 - **CENT** e **OFF CENT**, nos botões. As tooltips são traduzidas e conservam o nome oficial (`Centred (CENT)`, `Off centred (OFF CENT)`).
 - **NM** e **°**.
 - **NavTools**, o `GetCommonName`. O Plugin Manager casa esse nome com `<name>NavTools</name>` do `metadata.xml`. Traduzir o nome quebraria a instalação e a atualização pedidas na [1.0.1](#v101-win32). As descrições curta e longa, que o usuário lê na lista, mudam de idioma.
 
-O item **Center chart dividers here** continua com esse texto exato na fonte e em inglês, como na [1.0.4](#v104-menu). Em português o menu mostra **Centralizar o compasso aqui**.
+O item **Center chart dividers here**, e a tradução **Centralizar o compasso aqui**, foram **substituídos** pelo texto da [1.0.11](#v111-menu). Os rótulos em português citados acima (**Régua paralela**, **Compasso náutico**, **Manter régua e compasso juntos** e as frases que nomeiam a régua ou o compasso) passaram a levar **(EBL)** e **(VRM)** na [1.0.11](#v111-siglas).
 
 O `metadata.xml` empacotado não entra nesse mecanismo. O resumo em português na lista do Plugin Manager continua em Windows-1252, como na [1.0.1](#v101-win32).
 
@@ -340,6 +341,29 @@ O que passa a valer:
 - Crepúsculo e noite: `GREY3` é `#141414` e `#0A0A0A`. `SetBitmapBrightness` escurece o bitmap do plugin (valor HSV × `0,8` e × `0,5`) e não muda a cor da barra. A chapa normal e a de rollover entram pré-compensadas (`#191919` e `#141414`) para, depois desse escurecimento, coincidirem com a barra. A chapa toggled fica `#898989`, como no SVG nativo, e o OpenCPN escurece os dois do mesmo jeito.
 - O nome do arquivo no dia continua `navtools_<versão>_<estado>.svg` (`navtools_1.0.10_normal.svg`, `rollover`, `toggled`). Fora do dia o esquema entra no nome (`navtools_1.0.10_dusk_normal.svg`, `night_`), porque a cache do `LoadSVG` usa só o caminho. `SetColorScheme` regrava os três SVG e chama `SetToolbarToolBitmapsSVG`. A versão `1.0.10` impede a cache de reutilizar os SVG da `1.0.9`.
 - O tarball continua levando os três SVG de `data/` (normal, rollover e toggled), no aspecto do dia.
+
+<a id="v111-siglas"></a>
+
+### 1.0.11 — siglas (EBL) e (VRM)
+
+**Estado:** em vigor. A versão passa de `1.0.10` para `1.0.11`. Não muda o desenho, o arraste, o snap, a trava, os números, o nome **NavTools** nem o ícone ERBL da [1.0.10](#v110-erbl). O comportamento que as seções anteriores descrevem continua; o que muda nelas é o texto visível, como indicado em cada uma.
+
+**Pedido:** em todo texto de interface em que apareça `Parallel ruler` ou `ruler`, incluir `(EBL)`. Em todo texto em que apareça `Nautical dividers` ou `dividers`, incluir `(VRM)`. Vale para rótulos, descrições e tooltips. Exemplos: `Parallel ruler (EBL)`, `Nautical dividers (VRM)`, `Keep ruler (EBL) and dividers (VRM) together`. A tradução em `po/pt_BR.po` acompanha: `Régua paralela (EBL)`, `Compasso náutico (VRM)`, `Manter régua (EBL) e compasso (VRM) juntos`. As siglas **EBL**, **VRM** e **ERBL** não são traduzidas. `GetCommonName` continua **NavTools**.
+
+O nome do SVG da barra segue a versão, como na [1.0.10](#v110-erbl): `navtools_1.0.11_normal.svg`, `rollover`, `toggled`, e `navtools_1.0.11_dusk_` / `night_` fora do dia. O desenho não muda. A versão no nome impede a cache de reutilizar o PNG da `1.0.10`. O tarball continua com os três SVG de `data/`.
+
+<a id="v111-menu"></a>
+
+### 1.0.11 — Center ERBL here
+
+**Estado:** em vigor. Substitui o texto e o efeito do item da [1.0.4](#v104-menu), a frase da [1.0.7, CENT](#v107-cent) em que **Center chart dividers here** não soltava o navio, e a frase da [1.0.9](#v109-i18n) que traduzia esse item como **Centralizar o compasso aqui**. A captura do clique (`RightDown`, trava, `Ctrl`, fallback de cursor) continua a da 1.0.4. Abrir pelo botão da barra continua centralizando no viewport, como na [1.0.7, diálogo](#v107-dialogo).
+
+**Pedido:** o item do menu de contexto passa a ser `Center ERBL here`. Em português, `Centralizar ERBL aqui`.
+
+- O clique em `(lat, lon)` centraliza a linha (régua/EBL) e o círculo (compasso/VRM) nesse ponto, mesmo com **Keep ruler (EBL) and dividers (VRM) together** desmarcado. A marcação e o raio não mudam. Os dois ficam visíveis.
+- Se o modo é **CENT**, passa para **OFF CENT**, porque o usuário escolheu uma posição fixa na carta.
+- O diálogo do NavTools abre. Se estava fechado, o botão da barra fica ativo e a linha e o círculo aparecem na carta.
+- Abrir por esse item não troca o `(lat, lon)` clicado pelo centro do viewport. Abrir pelo botão da barra continua pondo os dois no centro da carta visível.
 
 <a id="este-log"></a>
 

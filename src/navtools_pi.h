@@ -82,7 +82,7 @@ private:
     const PlugIn_ViewPort* ViewportForInput() const;
     const PlugIn_ViewPort* ViewportForEvent(const wxMouseEvent& event) const;
     void CaptureChartRightClick(const wxMouseEvent& event);
-    void CenterDividersAt(navtools::LatLon where);
+    void CenterErblAt(navtools::LatLon where);
     wxWindow* Canvas() const;
     navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
     void RefreshCanvases() const;

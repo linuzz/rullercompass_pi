@@ -226,13 +226,18 @@ inline void FourCrosshairTicks(Vec2 center, CrosshairTick ticks[4]) {
 }
 
 // Texto exato do item no menu de contexto da carta (OpenCPN).
-inline constexpr char kCenterChartDividersLabel[] = "Center chart dividers here";
+inline constexpr char kCenterErblLabel[] = "Center ERBL here";
 
-// Center chart dividers here. O compasso vai para o ponto do clique e fica
-// visível. Com keep_together, a régua vai para o mesmo ponto; o checkbox da
-// régua não muda. A marcação verdadeira e o raio também não mudam.
+// Center ERBL here. A régua (EBL) e o compasso (VRM) vão os dois para o ponto
+// do clique e ficam visíveis, com ou sem keep_together. A marcação, o raio e
+// o acoplamento não mudam. panel_open fica true: o diálogo abre nesse ponto.
+// Quem abre pelo botão da barra usa ShowToolsCentered, no centro do viewport;
+// esta função não recebe esse centro e não pode trocar o clique por ele.
 // Ponto não finito não altera a sessão. Devolve false nesse caso.
-bool CenterChartDividersHere(ToolSession& tools, LatLon click);
+bool CenterErblHere(ToolSession& tools, LatLon click);
+
+// O usuário escolheu uma posição fixa na carta. CENT e OFF CENT acabam em OFF CENT.
+inline ShipCentreMode ShipCentreAfterErblCenter(ShipCentreMode) { return ShipCentreMode::OffCentred; }
 
 // Sem Alt e com o checkbox desmarcado, arrastar move. Com Alt ou com o
 // checkbox, a linha gira a marcação e a circunferência muda o raio.
@@ -421,8 +426,8 @@ inline void FreezeChartClick(ChartClickCapture& capture) {
     }
 }
 
-// Ponto em que o compasso deve ser centralizado. Ordem: menu já preparado,
-// RightDown, cursor (fallback).
+// Ponto em que a régua e o compasso devem ser centralizados. Ordem: menu já
+// preparado, RightDown, cursor (fallback).
 inline bool ChartClickAnchor(const ChartClickCapture& capture, LatLon& out) {
     if (capture.frozen && FiniteChartPoint(capture.frozen_point)) {
         out = capture.frozen_point;

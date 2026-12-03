@@ -561,10 +561,10 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     auto* body = new wxPanel(this);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
-    m_together = new wxCheckBox(body, wxID_ANY, _("Keep ruler and dividers together"));
+    m_together = new wxCheckBox(body, wxID_ANY, _("Keep ruler (EBL) and dividers (VRM) together"));
     m_together->SetValue(state.keep_together);
     m_together->SetToolTip(_(
-        "The ruler passes through the center of the dividers. Dragging the line, the circumference, or the cross "
+        "The ruler (EBL) passes through the center of the dividers (VRM). Dragging the line, the circumference, or the cross "
         "moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference "
         "changes the radius. Center moves both to the center of the chart."));
     sizer->Add(m_together, 0, wxBOTTOM, 2);
@@ -572,8 +572,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_snap = new wxCheckBox(body, wxID_ANY, _("Snap to tangent/center (or Shift)"));
     m_snap->SetValue(state.snap_enabled);
     m_snap->SetToolTip(_(
-        "With the two tools separate, the ruler snaps to the center or the tangent of the dividers, and the "
-        "dividers snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust "
+        "With the two tools separate, the ruler (EBL) snaps to the center or the tangent of the dividers (VRM), and the "
+        "dividers (VRM) snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust "
         "radius/angle, is rotating the line or changing the radius."));
     sizer->Add(m_snap, 0, wxBOTTOM, 2);
 
@@ -588,7 +588,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_chart_lock = new wxCheckBox(body, wxID_ANY, _("Lock on the chart (or Ctrl)"));
     m_chart_lock->SetValue(false);
     m_chart_lock->SetToolTip(_(
-        "The click passes through the ruler and the dividers and selects the chart object. Hold Ctrl to lock only "
+        "The click passes through the ruler (EBL) and the dividers (VRM) and selects the chart object. Hold Ctrl to lock only "
         "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
     sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
 
@@ -605,7 +605,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     mode_row->Add(m_offcent, 0);
     sizer->Add(mode_row, 0, wxBOTTOM, 8);
 
-    m_ruler = new wxCheckBox(body, wxID_ANY, _("Parallel ruler"));
+    m_ruler = new wxCheckBox(body, wxID_ANY, _("Parallel ruler (EBL)"));
     m_ruler->SetValue(state.ruler_enabled);
     m_ruler->SetToolTip(_("Draws a rhumb line at the true bearing."));
     sizer->Add(m_ruler, 0, wxBOTTOM, 2);
@@ -627,8 +627,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     bearing_row->Add(m_bearing, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     m_ruler_center = new wxButton(body, wxID_ANY, _("Center"));
     m_ruler_center->SetToolTip(_(
-        "Places the ruler at the center of the visible chart and turns it on. With the two kept together, it "
-        "centers the dividers as well."));
+        "Places the ruler (EBL) at the center of the visible chart and turns it on. With the two kept together, it "
+        "centers the dividers (VRM) as well."));
     bearing_row->Add(m_ruler_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(bearing_row, 0, wxTOP, 2);
     m_bearing_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
@@ -636,7 +636,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 
     sizer->AddSpacer(10);
 
-    m_compass = new wxCheckBox(body, wxID_ANY, _("Nautical dividers"));
+    m_compass = new wxCheckBox(body, wxID_ANY, _("Nautical dividers (VRM)"));
     m_compass->SetValue(state.compass_enabled);
     m_compass->SetToolTip(_("Draws a circle of constant geodesic distance."));
     sizer->Add(m_compass, 0, wxBOTTOM, 2);
@@ -656,8 +656,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     radius_row->Add(m_radius, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     m_compass_center = new wxButton(body, wxID_ANY, _("Center"));
     m_compass_center->SetToolTip(_(
-        "Places the dividers at the center of the visible chart and turns them on. With the two kept together, it "
-        "centers the ruler as well."));
+        "Places the dividers (VRM) at the center of the visible chart and turns them on. With the two kept together, it "
+        "centers the ruler (EBL) as well."));
     radius_row->Add(m_compass_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(radius_row, 0, wxTOP, 2);
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);

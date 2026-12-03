@@ -20,7 +20,7 @@ que o Plugin Manager do OpenCPN importa.
 - **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
   recentes da `main`. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
-- Tags `v*` (por exemplo `v1.0.10`): a release com o nome da tag, com os
+- Tags `v*` (por exemplo `v1.0.11`): a release com o nome da tag, com os
   binários daquela versão.
 
 Nos pull requests o workflow só guarda o artefato do Actions. A release
@@ -28,7 +28,7 @@ não muda.
 
 ## O que aparece na carta
 
-**Régua paralela.** Uma reta na marcação verdadeira escolhida, de `0,0°` a
+**Régua paralela (EBL).** Uma reta na marcação verdadeira escolhida, de `0,0°` a
 `359,9°`. No campo do painel, `233.5` e `233,5` são a mesma marcação:
 ponto e vírgula são intercambiáveis, sem depender do idioma do Windows.
 A vírgula entra mesmo com o número já formatado, sem selecionar o texto,
@@ -41,7 +41,7 @@ carta, e não de uma corda entre dois pixels. Por isso o ângulo não muda ao
 dar zoom, mesmo longe da âncora. A âncora fica em latitude e longitude e é
 projetada com `GetDoubleCanvasPixLL`, então a régua acompanha o pan e o zoom.
 
-**Compasso náutico.** Um círculo cujo raio é uma distância geodésica em
+**Compasso náutico (VRM).** Um círculo cujo raio é uma distância geodésica em
 milhas náuticas (`0,01` a `9999`, por exemplo `0,5`, `2.5` ou `10`).
 `0,23` e `0.23` entram do mesmo jeito. O
 círculo é calculado na esfera em que 1 minuto de latitude vale 1 NM e só
@@ -52,7 +52,7 @@ mostra o valor, por exemplo `2.5 NM`.
 
 As duas podem ficar ligadas ao mesmo tempo. Continua havendo só uma de cada.
 
-**Juntas.** O painel tem a opção **Manter régua e compasso juntos**.
+**Juntas.** O painel tem a opção **Manter régua (EBL) e compasso (VRM) juntos**.
 Marcada, a régua passa pelo centro do compasso: arrastar a linha, a
 circunferência ou a cruz move os dois, e eles ficam no mesmo ponto
 geográfico. A marcação verdadeira e o raio não mudam nesse arraste.
@@ -78,8 +78,9 @@ Marcado, solta sozinho depois de 10 minutos e não fica gravado entre sessões.
 O texto da janela, dos botões, das dicas, do menu de contexto, da barra e das
 descrições do plugin segue o idioma do OpenCPN. Em português (`pt_BR` ou
 `pt`) a interface fica em português. Em inglês, e em qualquer idioma sem
-tradução, fica em inglês. **ERBL**, **CENT**, **OFF CENT**, **NM** e **°**
-não mudam, e o nome do plugin na lista continua **NavTools**. Os números na
+tradução, fica em inglês. **EBL**, **VRM**, **ERBL**, **CENT**, **OFF CENT**,
+**NM** e **°** não mudam, e o nome do plugin na lista continua **NavTools**.
+Os números na
 carta e nos campos formatados usam ponto decimal (`045.0°`, `2.5 NM`);
 digitar ou colar vírgula continua valendo.
 
@@ -100,7 +101,7 @@ usa o texto de origem em inglês.
    movimento. **OFF CENT** deixa os dois livres. A janela abre sempre em
    **OFF CENT**. Arrastar para mover, estando em **CENT**, passa sozinho
    para **OFF CENT**.
-4. Com a janela aberta, **Régua paralela** e **Compasso náutico** ligam cada
+4. Com a janela aberta, **Régua paralela (EBL)** e **Compasso náutico (VRM)** ligam cada
    ferramenta. A marcação e o raio ficam nos campos. **Centralizar** põe a
    ferramenta pedida no meio da carta visível. Com os dois juntos, qualquer
    um dos botões centraliza os dois.
@@ -112,16 +113,18 @@ usa o texto de origem em inglês.
    âncora e o campo do painel acompanha. Para mudar o raio, segure Alt e
    arraste a circunferência. **Ajustar raio/ângulo ao arrastar (ou Alt)** faz
    o mesmo sem a tecla. A cruz continua só movendo o centro.
-7. Marque **Manter régua e compasso juntos** para os dois dividirem o mesmo
+7. Marque **Manter régua (EBL) e compasso (VRM) juntos** para os dois dividirem o mesmo
    ponto. Arrastar um leva o outro. **Centralizar** em qualquer botão
    centraliza os dois. Desmarque para soltar.
-8. Clique com o botão direito na carta e escolha **Center chart dividers here**
-   para pôr o compasso naquele ponto. Se ele estiver oculto, passa a aparecer
-   e o checkbox do painel acompanha, quando o painel está aberto. Com
-   **Manter régua e compasso juntos**, a régua vai para o mesmo ponto. O
-   centro é o do clique na carta, mesmo que o mouse se mova até o item do
-   menu. Vale também com **Travar na carta** ou com Ctrl: o botão direito
-   continua abrindo o menu da carta.
+8. Clique com o botão direito na carta e escolha **Centralizar ERBL aqui**
+   (em inglês, **Center ERBL here**) para pôr a régua e o compasso naquele
+   ponto, mesmo com os dois soltos. Se a janela estiver fechada, ela abre e
+   o botão da barra fica ativo. Em **CENT**, o modo passa para **OFF CENT**.
+   O ponto continua o do clique: abrir por esse item não troca a posição
+   pelo centro da carta. Abrir pelo botão da barra, isso sim, centra os dois
+   na carta visível. O centro é o do clique na carta, mesmo que o mouse se
+   mova até o item do menu. Vale também com **Travar na carta** ou com Ctrl:
+   o botão direito continua abrindo o menu da carta.
 9. **Grudar na tangente/centro (ou Shift)** cola a linha no centro ou na
    tangente do compasso, e o compasso na linha, quando o arraste está movendo.
    Shift faz o mesmo sem gravar.
@@ -164,8 +167,8 @@ geodésico em NM, recorte da reta na tela, quebra na antimeridiana, hit-test
 do arraste, o acoplamento dos dois instrumentos e a projeção de Mercator
 usada para conferir o ângulo da régua em vários zooms mesmo com pixels
 inteiros, o arraste que move ou ajusta raio e marcação, e a ação **Center
-chart dividers here** (só o compasso quando solto, compasso e régua quando
-juntos, compasso oculto que volta a aparecer, e a coordenada do botão direito
+ERBL here** (régua e compasso no clique, juntos ou soltos, diálogo aberto
+nesse ponto e não no centro da vista, e a coordenada do botão direito
 preservada se o cursor anda até o item do menu). No OpenCPN, quem projeta de
 verdade é `GetDoubleCanvasPixLL` / `GetCanvasLLPix`.
 
@@ -230,7 +233,7 @@ tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.10_msvc-wx32-10-x86.tar.gz`
+- `build\navtools_pi-1.0.11_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
@@ -259,11 +262,11 @@ Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
 `%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
 arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
 ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
-sessão. A versão deste pacote é `1.0.10`, para o gerenciador tratar a
-troca como atualização em relação à `1.0.9`.
+sessão. A versão deste pacote é `1.0.11`, para o gerenciador tratar a
+troca como atualização em relação à `1.0.10`.
 
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.10_msvc-wx32-10-x86.tar.gz`.
+2. Escolha `navtools_pi-1.0.11_msvc-wx32-10-x86.tar.gz`.
 3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 

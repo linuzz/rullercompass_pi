@@ -510,17 +510,17 @@ DragFeedback ApplyDragMotion(ToolSession& tools, DragTarget target, bool alt_dow
     return DragFeedback::None;
 }
 
-bool CenterChartDividersHere(ToolSession& tools, LatLon click) {
+bool CenterErblHere(ToolSession& tools, LatLon click) {
     if (!FinitePoint(click)) {
         return false;
     }
+    tools.ruler_anchor = click;
+    tools.ruler_placed = true;
+    tools.ruler_enabled = true;
     tools.compass_center = click;
     tools.compass_placed = true;
     tools.compass_enabled = true;
-    if (tools.keep_together) {
-        tools.ruler_anchor = click;
-        tools.ruler_placed = true;
-    }
+    tools.panel_open = true;
     return true;
 }
 
