@@ -86,11 +86,19 @@ navtools::Vec2 ProjectLatLon(PlugIn_ViewPort* viewport, navtools::LatLon point) 
 }
 
 navtools::LatLon UnprojectPixel(PlugIn_ViewPort* viewport, navtools::Vec2 pixel) {
+    if (!std::isfinite(pixel.x) || !std::isfinite(pixel.y)) {
+        return {};
+    }
     double lat = 0;
     double lon = 0;
+    // GetCanvasLLPix só aceita wxPoint. A inversa do pixel arredondado fica até
+    // meio pixel fora do ponto que o snap calculou; MatchProjectedPixel devolve
+    // a lat/lon que GetDoubleCanvasPixLL desenha de novo nesse pixel.
     GetCanvasLLPix(viewport, wxPoint(static_cast<int>(std::lround(pixel.x)), static_cast<int>(std::lround(pixel.y))), &lat,
                    &lon);
-    return {lat, lon};
+    return navtools::MatchProjectedPixel(pixel, {lat, lon}, [viewport](navtools::LatLon point) {
+        return ProjectLatLon(viewport, point);
+    });
 }
 
 // O OpenCPN grava o PNG do LoadSVG numa cache cujo nome é só o caminho do
@@ -982,12 +990,7 @@ navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
         return ProjectLatLon(const_cast<PlugIn_ViewPort*>(&viewport), point);
     };
     auto unproject = [&viewport](navtools::Vec2 pixel) {
-        double lat = 0;
-        double lon = 0;
-        GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(&viewport),
-                       wxPoint(static_cast<int>(std::lround(pixel.x)), static_cast<int>(std::lround(pixel.y))), &lat,
-                       &lon);
-        return navtools::LatLon{lat, lon};
+        return UnprojectPixel(const_cast<PlugIn_ViewPort*>(&viewport), pixel);
     };
     if (target == navtools::DragTarget::Ruler) {
         return navtools::SnapRulerToCompass(proposed, m_bearing_deg, m_compass_center, m_radius_nm, project, unproject,

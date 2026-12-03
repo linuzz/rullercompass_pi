@@ -1015,6 +1015,245 @@ void TestSnap() {
     EXPECT(!ImportPluginSettings(snap_off).snap_enabled);
 }
 
+// Inversa que imita GetCanvasLLPix(wxPoint): o pixel fracionário vira inteiro
+// antes de voltar para lat/lon.
+LatLon IntegerPixelUnproject(const MercatorView& view, Vec2 pixel) {
+    return view.Unproject({static_cast<double>(std::lround(pixel.x)), static_cast<double>(std::lround(pixel.y))});
+}
+
+double SignedOffset(Vec2 point, Vec2 origin, Vec2 normal) { return Dot(point - origin, normal); }
+
+// Folga da reta infinita ao contorno desenhado (segmentos do anel, inclusive o fecho).
+double DrawnRingGap(const MercatorView& view, LatLon center, double radius_nm, Vec2 line_origin, Vec2 normal) {
+    const std::vector<LatLon> ring = GeodesicCircle(center, radius_nm, 180);
+    double best = 1e300;
+    if (ring.empty()) {
+        return best;
+    }
+    for (size_t i = 0; i < ring.size(); ++i) {
+        const Vec2 a = view.Project(ring[i]);
+        const Vec2 b = view.Project(ring[(i + 1) % ring.size()]);
+        const double sa = SignedOffset(a, line_origin, normal);
+        const double sb = SignedOffset(b, line_origin, normal);
+        double gap = std::min(std::abs(sa), std::abs(sb));
+        if (sa * sb <= 0.0) {
+            gap = 0.0;
+        }
+        best = std::min(best, gap);
+    }
+    return best;
+}
+
+// Quanto a inversa inteira empurra `pixel` na direção da normal. É a folga que
+// o snap deixava antes de gravar a lat/lon do pixel fracionário.
+double IntegerNormalGap(const MercatorView& view, Vec2 pixel, Vec2 normal) {
+    const Vec2 back = view.Project(IntegerPixelUnproject(view, pixel));
+    return std::abs(SignedOffset(back, pixel, normal));
+}
+
+void TestSnapHoldsAtZoomOut() {
+    const double bearings[] = {0.0, 90.0, 180.0, 270.0, 233.0};
+    const double rotations[] = {0.0, 0.35};
+    const double latitudes[] = {0.0, -28.0, 47.0, 62.0};
+    // ppm baixo: carta afastada. O raio em NM cabe em poucas dezenas de pixels.
+    const double zoom_out_scales[] = {8.0e-5, 2.5e-4, 1.2e-3};
+    const double zoom_in_scale = 0.04;
+
+    auto run_scale = [&](double latitude, double ppm, double rotation, double bearing, bool require_legacy_gap) {
+        MercatorView view;
+        view.center = {latitude, -42.0};
+        view.width = 1400;
+        view.height = 1000;
+        view.rotation_rad = rotation;
+        view.view_scale_ppm = ppm;
+        auto project = [&](LatLon ll) { return view.Project(ll); };
+        auto unproject = [&](Vec2 px) { return IntegerPixelUnproject(view, px); };
+
+        const Vec2 direction = BearingScreenDirection(view.center, bearing, rotation, project);
+        const Vec2 normal = UnitLeftNormal(direction);
+        const int axis = std::abs(normal.x) >= std::abs(normal.y) ? 0 : 1;
+        const double axis_weight = axis == 0 ? normal.x : normal.y;
+
+        // Raio geodésico que ocupa ~36 px no equador nesta escala. Em latitude
+        // alta a Mercator estica o contorno, e o snap tem de seguir esse contorno.
+        const double radius_nm = 36.0 / (ppm * kMetersPerNauticalMile);
+        LatLon compass = view.Unproject({690.2, 470.4});
+        NormalSpan span;
+        Vec2 center_px;
+        for (int nudge = 0; nudge < 6; ++nudge) {
+            center_px = project(compass);
+            std::vector<Vec2> ring_px;
+            for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+                ring_px.push_back(project(point));
+            }
+            span = CircleSupportAlongNormal(center_px, ring_px, normal);
+            EXPECT(span.valid);
+            const Vec2 touch = center_px + normal * span.max_offset;
+            const double coord = axis == 0 ? touch.x : touch.y;
+            const double shift = (std::floor(coord) + 0.5 - coord) / axis_weight;
+            compass = view.Unproject(center_px + normal * shift);
+        }
+        center_px = project(compass);
+        std::vector<Vec2> ring_px;
+        for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+            ring_px.push_back(project(point));
+        }
+        span = CircleSupportAlongNormal(center_px, ring_px, normal);
+        EXPECT(span.valid);
+        EXPECT(span.max_offset > 24.0);
+        EXPECT(span.min_offset < -24.0);
+        EXPECT(span.max_offset < 220.0);
+
+        const Vec2 tangent_px = center_px + normal * span.max_offset + direction * 18.0;
+        const double legacy_tangent_gap = IntegerNormalGap(view, tangent_px, normal);
+        Vec2 cross_px = center_px;
+        if (axis == 0) {
+            cross_px.x = std::floor(cross_px.x) + 0.5;
+        } else {
+            cross_px.y = std::floor(cross_px.y) + 0.5;
+        }
+        const double legacy_center_gap = IntegerNormalGap(view, cross_px, normal);
+        if (require_legacy_gap) {
+            // A inversa inteira, a que o snap usava, deixa a reta fora da tangente e da cruz.
+            EXPECT(legacy_tangent_gap > 0.25);
+            EXPECT(legacy_center_gap > 0.25);
+            EXPECT(GeodesicDistanceNm(view.Unproject(tangent_px), IntegerPixelUnproject(view, tangent_px)) > 0.2);
+        }
+
+        const double naive_px = radius_nm * kMetersPerNauticalMile * ppm;
+        if (std::abs(latitude) >= 47.0 && ppm <= 2.5e-4) {
+            EXPECT(std::abs(span.max_offset) > naive_px * 1.2);
+        }
+
+        auto line_offset = [&](LatLon anchor) { return SignedOffset(project(anchor), center_px, normal); };
+
+        const LatLon toward_center =
+            unproject(center_px + normal * 6.0 + direction * 9.0);
+        const LatLon snapped_center =
+            SnapRulerToCompass(toward_center, bearing, compass, radius_nm, project, unproject, rotation);
+        EXPECT(std::abs(line_offset(snapped_center)) < 1e-4);
+        ToolState center_tools;
+        center_tools.ruler_enabled = true;
+        center_tools.ruler_anchor = snapped_center;
+        center_tools.ruler_bearing_deg = bearing;
+        center_tools.compass_enabled = true;
+        center_tools.compass_center = compass;
+        center_tools.compass_radius_nm = radius_nm;
+        const OverlayModel center_model = BuildOverlay(center_tools, view.Frame(), project);
+        EXPECT(center_model.ruler_visible);
+        EXPECT(DistancePointToSegment(center_px, center_model.ruler_a, center_model.ruler_b) < 1e-3);
+
+        const LatLon toward_max = unproject(center_px + normal * (span.max_offset - 7.0) + direction * 11.0);
+        const LatLon snapped_max =
+            SnapRulerToCompass(toward_max, bearing, compass, radius_nm, project, unproject, rotation);
+        EXPECT(std::abs(line_offset(snapped_max) - span.max_offset) < 1e-4);
+        EXPECT(DrawnRingGap(view, compass, radius_nm, project(snapped_max), normal) < 1e-4);
+        double highest = -1e300;
+        for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+            highest = std::max(highest, SignedOffset(project(point), project(snapped_max), normal));
+        }
+        EXPECT_NEAR(highest, 0.0, 1e-4);
+
+        const LatLon toward_min = unproject(center_px + normal * (span.min_offset + 7.0) + direction * -6.0);
+        const LatLon snapped_min =
+            SnapRulerToCompass(toward_min, bearing, compass, radius_nm, project, unproject, rotation);
+        EXPECT(std::abs(line_offset(snapped_min) - span.min_offset) < 1e-4);
+        EXPECT(DrawnRingGap(view, compass, radius_nm, project(snapped_min), normal) < 1e-4);
+        double lowest = 1e300;
+        for (LatLon point : GeodesicCircle(compass, radius_nm, 180)) {
+            lowest = std::min(lowest, SignedOffset(project(point), project(snapped_min), normal));
+        }
+        EXPECT_NEAR(lowest, 0.0, 1e-4);
+
+        const LatLon cross = view.Unproject(cross_px);
+        const LatLon snapped_cross =
+            SnapRulerToCompass(unproject(cross_px + normal * 4.0), bearing, cross, radius_nm, project, unproject, rotation);
+        EXPECT(std::abs(SignedOffset(project(snapped_cross), project(cross), normal)) < 1e-4);
+
+        const LatLon ruler = view.Unproject(center_px + direction * 4.0);
+        const Vec2 ruler_px = project(ruler);
+        auto center_off = [&](LatLon point) { return SignedOffset(project(point), ruler_px, normal); };
+        const LatLon compass_center_snap =
+            SnapCompassToRuler(unproject(ruler_px + normal * 5.0), radius_nm, ruler, bearing, project, unproject, rotation);
+        EXPECT(std::abs(center_off(compass_center_snap)) < 1e-4);
+        ToolState ruler_tools;
+        ruler_tools.ruler_enabled = true;
+        ruler_tools.ruler_anchor = ruler;
+        ruler_tools.ruler_bearing_deg = bearing;
+        const OverlayModel ruler_model = BuildOverlay(ruler_tools, view.Frame(), project);
+        EXPECT(ruler_model.ruler_visible);
+        EXPECT(DistancePointToSegment(project(compass_center_snap), ruler_model.ruler_a, ruler_model.ruler_b) < 1e-3);
+
+        // A tangente verdadeira depende da latitude do centro. Em zoom out o
+        // raio na tela muda várias pixels entre a régua e o ponto de tangência;
+        // a proposta sai dessa tangente já convergida, 8 px para dentro.
+        auto converge_touch = [&](double seed_offset, bool min_side) {
+            LatLon guess = view.Unproject(ruler_px + normal * seed_offset);
+            for (int step = 0; step < 8; ++step) {
+                const Vec2 guess_px = project(guess);
+                std::vector<Vec2> pixels;
+                for (LatLon point : GeodesicCircle(guess, radius_nm, 180)) {
+                    pixels.push_back(project(point));
+                }
+                const NormalSpan there = CircleSupportAlongNormal(guess_px, pixels, normal);
+                const double target = min_side ? -there.min_offset : -there.max_offset;
+                guess = view.Unproject(ruler_px + normal * target);
+            }
+            return guess;
+        };
+        const LatLon min_side_center = converge_touch(-span.min_offset, true);
+        const LatLon max_side_center = converge_touch(-span.max_offset, false);
+        const LatLon compass_tangent = SnapCompassToRuler(unproject(project(min_side_center) - normal * 8.0), radius_nm, ruler,
+                                                          bearing, project, unproject, rotation);
+        EXPECT(DrawnRingGap(view, compass_tangent, radius_nm, ruler_px, normal) < 1e-4);
+        double tangent_low = 1e300;
+        for (LatLon point : GeodesicCircle(compass_tangent, radius_nm, 180)) {
+            tangent_low = std::min(tangent_low, SignedOffset(project(point), ruler_px, normal));
+        }
+        EXPECT_NEAR(tangent_low, 0.0, 1e-4);
+
+        const LatLon compass_other = SnapCompassToRuler(unproject(project(max_side_center) + normal * 8.0), radius_nm, ruler,
+                                                        bearing, project, unproject, rotation);
+        EXPECT(DrawnRingGap(view, compass_other, radius_nm, ruler_px, normal) < 1e-4);
+        double other_high = -1e300;
+        for (LatLon point : GeodesicCircle(compass_other, radius_nm, 180)) {
+            other_high = std::max(other_high, SignedOffset(project(point), ruler_px, normal));
+        }
+        EXPECT_NEAR(other_high, 0.0, 1e-4);
+    };
+
+    for (double latitude : latitudes) {
+        for (double ppm : zoom_out_scales) {
+            for (double rotation : rotations) {
+                for (double bearing : bearings) {
+                    const bool axis_aligned = rotation == 0.0 && (bearing == 0.0 || bearing == 90.0 || bearing == 180.0 || bearing == 270.0);
+                    run_scale(latitude, ppm, rotation, bearing, axis_aligned && ppm == 2.5e-4 && (latitude == 0.0 || latitude == 47.0));
+                }
+            }
+        }
+    }
+    for (double latitude : latitudes) {
+        for (double bearing : bearings) {
+            run_scale(latitude, zoom_in_scale, 0.0, bearing, false);
+        }
+    }
+
+    MercatorView coarse;
+    coarse.center = {47.0, -42.0};
+    coarse.width = 1400;
+    coarse.height = 1000;
+    coarse.view_scale_ppm = 2.5e-4;
+    const Vec2 half{std::floor(coarse.width * 0.5) + 10.5, std::floor(coarse.height * 0.5) - 7.5};
+    const Vec2 legacy = coarse.Project(IntegerPixelUnproject(coarse, half));
+    const double legacy_px = std::hypot(legacy.x - half.x, legacy.y - half.y);
+    EXPECT(legacy_px > 0.45);
+    const LatLon matched = MatchProjectedPixel(half, IntegerPixelUnproject(coarse, half), [&](LatLon ll) { return coarse.Project(ll); });
+    const Vec2 recovered = coarse.Project(matched);
+    EXPECT(std::hypot(recovered.x - half.x, recovered.y - half.y) < 1e-4);
+    EXPECT(GeodesicDistanceNm(coarse.Unproject(half), IntegerPixelUnproject(coarse, half)) > 0.5);
+    EXPECT(GeodesicDistanceNm(coarse.Unproject(half), matched) < 1e-4);
+}
+
 double Cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
 
 void TestRulerDirectionStableAtZoom() {
@@ -1978,6 +2217,7 @@ int main() {
     TestCoupledLabels();
     TestCoupledPersistence();
     TestSnap();
+    TestSnapHoldsAtZoomOut();
     TestRulerDirectionStableAtZoom();
     TestPointerDragModes();
     TestFlexibleDecimal();
