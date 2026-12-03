@@ -519,4 +519,26 @@ bool CenterChartDividersHere(ToolSession& tools, LatLon click) {
     return true;
 }
 
+bool ShowToolsCentered(ToolSession& tools, LatLon chart_center) {
+    tools.panel_open = true;
+    if (!FinitePoint(chart_center)) {
+        tools.ruler_enabled = false;
+        tools.compass_enabled = false;
+        return false;
+    }
+    tools.ruler_enabled = true;
+    tools.compass_enabled = true;
+    tools.ruler_anchor = chart_center;
+    tools.ruler_placed = true;
+    tools.compass_center = chart_center;
+    tools.compass_placed = true;
+    return true;
+}
+
+void HideToolsForClosedDialog(ToolSession& tools) {
+    tools.panel_open = false;
+    tools.ruler_enabled = false;
+    tools.compass_enabled = false;
+}
+
 }  // namespace navtools
