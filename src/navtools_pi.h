@@ -37,6 +37,9 @@ public:
 
     void SetColorScheme(PI_ColorScheme scheme) override;
     void SetCurrentViewPort(PlugIn_ViewPort& viewport) override;
+    void SetCursorLatLon(double lat, double lon) override;
+    void OnContextMenuItemCallback(int id) override;
+    void PrepareContextMenu(int canvas_index) override;
 
     bool RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) override;
     bool RenderGLOverlay(wxGLContext* context, PlugIn_ViewPort* viewport) override;
@@ -68,6 +71,9 @@ private:
     void Remember(PlugIn_ViewPort* viewport);
     void EnsureAnchors();
     const PlugIn_ViewPort* ViewportForInput() const;
+    const PlugIn_ViewPort* ViewportForEvent(const wxMouseEvent& event) const;
+    void CaptureChartRightClick(const wxMouseEvent& event);
+    void CenterDividersAt(navtools::LatLon where);
     wxWindow* Canvas() const;
     navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
     void RefreshCanvases() const;
@@ -81,6 +87,8 @@ private:
     int InstallToolbarTool();
 
     int m_tool_id = -1;
+    int m_center_dividers_id = -1;
+    navtools::ChartClickCapture m_chart_click;
     bool m_shutting_down = false;
     bool m_panel_open = false;
     int m_panel_x = -1;

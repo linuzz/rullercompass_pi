@@ -68,6 +68,15 @@ double RadiusAfterRingDrag(double start_radius_nm, double grab_distance_nm, doub
 // carta e liga os dois. Soltos, só o botão pedido se move e se liga.
 void CenterCoupledTool(ToolSession& tools, DragTarget which, LatLon chart_center);
 
+// Texto exato do item no menu de contexto da carta (OpenCPN).
+inline constexpr char kCenterChartDividersLabel[] = "Center chart dividers here";
+
+// Center chart dividers here. O compasso vai para o ponto do clique e fica
+// visível. Com keep_together, a régua vai para o mesmo ponto; o checkbox da
+// régua não muda. A marcação verdadeira e o raio também não mudam.
+// Ponto não finito não altera a sessão. Devolve false nesse caso.
+bool CenterChartDividersHere(ToolSession& tools, LatLon click);
+
 // O snap só age com as duas ferramentas visíveis e o acoplamento desligado.
 // Vale com o checkbox marcado ou com Shift preso neste arraste.
 inline bool SnapGestureActive(const ToolSession& tools, bool shift_down) {
@@ -134,6 +143,79 @@ inline PointerDecision DecideChartPointer(bool dragging, const ChartLockState& s
         decision.end_drag = dragging;
     }
     return decision;
+}
+
+// O botão direito que abre o menu da carta não é consumido: com a carta
+// travada ou com Ctrl, DecideChartPointer pede para devolver o evento, e o
+// gancho só registra a coordenada. O OpenCPN continua chamando SetCursorLatLon
+// enquanto o ponteiro anda do ponto do clique até o item do menu, então o
+// centro usado na escolha é o RightDown (GetCanvasLLPix), não o cursor vivo.
+struct ChartClickCapture {
+    bool has_right_click = false;
+    LatLon right_click;
+    bool has_cursor = false;
+    LatLon cursor;
+    bool frozen = false;
+    LatLon frozen_point;
+};
+
+inline bool FiniteChartPoint(LatLon point) { return std::isfinite(point.lat) && std::isfinite(point.lon); }
+
+// Novo RightDown. Apaga o clique e o congelamento anteriores. Se a conversão
+// do pixel falhar, o PrepareContextMenu cai no cursor daquele instante.
+inline void BeginChartRightClick(ChartClickCapture& capture) {
+    capture.has_right_click = false;
+    capture.frozen = false;
+}
+
+inline void RememberChartRightClick(ChartClickCapture& capture, LatLon point) {
+    if (!FiniteChartPoint(point)) {
+        return;
+    }
+    capture.right_click = point;
+    capture.has_right_click = true;
+    capture.frozen = false;
+}
+
+inline void RememberCursorLatLon(ChartClickCapture& capture, LatLon point) {
+    if (!FiniteChartPoint(point)) {
+        return;
+    }
+    capture.cursor = point;
+    capture.has_cursor = true;
+}
+
+// PrepareContextMenu, ainda no ponto em que o menu vai abrir. O RightDown
+// ganha do cursor. Sem ele, congela o SetCursorLatLon atual para o ponteiro
+// poder se mover sobre o menu sem mudar o centro.
+inline void FreezeChartClick(ChartClickCapture& capture) {
+    if (capture.has_right_click && FiniteChartPoint(capture.right_click)) {
+        capture.frozen_point = capture.right_click;
+        capture.frozen = true;
+        return;
+    }
+    if (capture.has_cursor && FiniteChartPoint(capture.cursor)) {
+        capture.frozen_point = capture.cursor;
+        capture.frozen = true;
+    }
+}
+
+// Ponto em que o compasso deve ser centralizado. Ordem: menu já preparado,
+// RightDown, cursor (fallback).
+inline bool ChartClickAnchor(const ChartClickCapture& capture, LatLon& out) {
+    if (capture.frozen && FiniteChartPoint(capture.frozen_point)) {
+        out = capture.frozen_point;
+        return true;
+    }
+    if (capture.has_right_click && FiniteChartPoint(capture.right_click)) {
+        out = capture.right_click;
+        return true;
+    }
+    if (capture.has_cursor && FiniteChartPoint(capture.cursor)) {
+        out = capture.cursor;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace navtools

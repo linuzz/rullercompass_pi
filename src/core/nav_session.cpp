@@ -271,4 +271,18 @@ void CenterCoupledTool(ToolSession& tools, DragTarget which, LatLon chart_center
     }
 }
 
+bool CenterChartDividersHere(ToolSession& tools, LatLon click) {
+    if (!FinitePoint(click)) {
+        return false;
+    }
+    tools.compass_center = click;
+    tools.compass_placed = true;
+    tools.compass_enabled = true;
+    if (tools.keep_together) {
+        tools.ruler_anchor = click;
+        tools.ruler_placed = true;
+    }
+    return true;
+}
+
 }  // namespace navtools

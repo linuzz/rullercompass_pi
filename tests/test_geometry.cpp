@@ -1075,6 +1075,174 @@ void TestChartLock() {
     }
 }
 
+void TestCenterChartDividers() {
+    EXPECT(std::string(kCenterChartDividersLabel) == "Center chart dividers here");
+
+    const LatLon click{-22.75, -43.15};
+    const LatLon ruler_was{5.5, 6.5};
+    const LatLon compass_was{1.25, -2.5};
+
+    ToolSession apart;
+    apart.ruler_enabled = true;
+    apart.ruler_placed = true;
+    apart.ruler_anchor = ruler_was;
+    apart.ruler_bearing_deg = 147.5;
+    apart.compass_enabled = true;
+    apart.compass_placed = true;
+    apart.compass_center = compass_was;
+    apart.compass_radius_nm = 3.75;
+    apart.keep_together = false;
+    EXPECT(CenterChartDividersHere(apart, click));
+    EXPECT(apart.compass_enabled);
+    EXPECT(apart.compass_placed);
+    EXPECT(NearLatLon(apart.compass_center, click));
+    EXPECT(apart.ruler_enabled);
+    EXPECT(apart.ruler_placed);
+    EXPECT(NearLatLon(apart.ruler_anchor, ruler_was));
+    EXPECT(!NearLatLon(apart.ruler_anchor, apart.compass_center));
+    EXPECT_NEAR(apart.ruler_bearing_deg, 147.5, 1e-12);
+    EXPECT_NEAR(apart.compass_radius_nm, 3.75, 1e-12);
+    EXPECT(!apart.keep_together);
+
+    ToolSession linked;
+    linked.keep_together = true;
+    linked.ruler_enabled = true;
+    linked.ruler_placed = true;
+    linked.ruler_anchor = ruler_was;
+    linked.ruler_bearing_deg = 12.0;
+    linked.compass_enabled = true;
+    linked.compass_placed = true;
+    linked.compass_center = compass_was;
+    linked.compass_radius_nm = 0.5;
+    EXPECT(CenterChartDividersHere(linked, click));
+    EXPECT(linked.compass_enabled);
+    EXPECT(linked.compass_placed);
+    EXPECT(linked.ruler_enabled);
+    EXPECT(linked.ruler_placed);
+    EXPECT(NearLatLon(linked.compass_center, click));
+    EXPECT(NearLatLon(linked.ruler_anchor, click));
+    EXPECT(NearLatLon(linked.ruler_anchor, linked.compass_center));
+    EXPECT_NEAR(linked.ruler_bearing_deg, 12.0, 1e-12);
+    EXPECT_NEAR(linked.compass_radius_nm, 0.5, 1e-12);
+
+    ToolSession hidden;
+    hidden.keep_together = false;
+    hidden.ruler_enabled = true;
+    hidden.ruler_placed = true;
+    hidden.ruler_anchor = ruler_was;
+    hidden.ruler_bearing_deg = 90.0;
+    hidden.compass_enabled = false;
+    hidden.compass_placed = false;
+    hidden.compass_center = compass_was;
+    hidden.compass_radius_nm = 8.0;
+    EXPECT(CenterChartDividersHere(hidden, click));
+    EXPECT(hidden.compass_enabled);
+    EXPECT(hidden.compass_placed);
+    EXPECT(NearLatLon(hidden.compass_center, click));
+    EXPECT(hidden.ruler_enabled);
+    EXPECT(NearLatLon(hidden.ruler_anchor, ruler_was));
+    EXPECT_NEAR(hidden.ruler_bearing_deg, 90.0, 1e-12);
+    EXPECT_NEAR(hidden.compass_radius_nm, 8.0, 1e-12);
+
+    ToolSession hidden_together;
+    hidden_together.keep_together = true;
+    hidden_together.ruler_enabled = false;
+    hidden_together.ruler_placed = false;
+    hidden_together.ruler_anchor = ruler_was;
+    hidden_together.ruler_bearing_deg = 200.0;
+    hidden_together.compass_enabled = false;
+    hidden_together.compass_radius_nm = 1.25;
+    EXPECT(CenterChartDividersHere(hidden_together, click));
+    EXPECT(hidden_together.compass_enabled);
+    EXPECT(hidden_together.compass_placed);
+    EXPECT(NearLatLon(hidden_together.compass_center, click));
+    EXPECT(!hidden_together.ruler_enabled);
+    EXPECT(hidden_together.ruler_placed);
+    EXPECT(NearLatLon(hidden_together.ruler_anchor, click));
+    EXPECT_NEAR(hidden_together.ruler_bearing_deg, 200.0, 1e-12);
+    EXPECT_NEAR(hidden_together.compass_radius_nm, 1.25, 1e-12);
+
+    ToolSession kept = apart;
+    EXPECT(!CenterChartDividersHere(kept, {std::nan(""), 1.0}));
+    EXPECT(NearLatLon(kept.compass_center, click));
+    EXPECT(NearLatLon(kept.ruler_anchor, ruler_was));
+    EXPECT(!CenterChartDividersHere(kept, {1.0, std::numeric_limits<double>::infinity()}));
+    EXPECT(NearLatLon(kept.compass_center, click));
+
+    // O menu abre com a carta travada ou com Ctrl: o gancho devolve o evento
+    // (pass_to_chart) e mesmo assim o RightDown fica congelado. O cursor que
+    // o OpenCPN atualiza a caminho do item não substitui esse ponto.
+    const ChartLockState armed = ArmChartLock(50.0);
+    const PointerDecision locked = DecideChartPointer(false, armed, false, 50.0);
+    EXPECT(locked.pass_to_chart);
+    EXPECT(!locked.end_drag);
+    const PointerDecision ctrl = DecideChartPointer(false, ChartLockState{}, true, 50.0);
+    EXPECT(ctrl.pass_to_chart);
+    EXPECT(!ctrl.end_drag);
+
+    const LatLon right_click{41.125, -71.5};
+    const LatLon menu_cursor{40.0, -70.0};
+    ChartClickCapture capture;
+    BeginChartRightClick(capture);
+    RememberChartRightClick(capture, right_click);
+    RememberCursorLatLon(capture, right_click);
+    FreezeChartClick(capture);
+    RememberCursorLatLon(capture, menu_cursor);
+    LatLon anchor;
+    EXPECT(ChartClickAnchor(capture, anchor));
+    EXPECT(NearLatLon(anchor, right_click));
+    EXPECT(!NearLatLon(anchor, menu_cursor));
+
+    ChartClickCapture before_prepare;
+    BeginChartRightClick(before_prepare);
+    RememberChartRightClick(before_prepare, right_click);
+    RememberCursorLatLon(before_prepare, menu_cursor);
+    EXPECT(ChartClickAnchor(before_prepare, anchor));
+    EXPECT(NearLatLon(anchor, right_click));
+
+    ChartClickCapture fallback;
+    BeginChartRightClick(fallback);
+    RememberCursorLatLon(fallback, right_click);
+    FreezeChartClick(fallback);
+    RememberCursorLatLon(fallback, menu_cursor);
+    EXPECT(ChartClickAnchor(fallback, anchor));
+    EXPECT(NearLatLon(anchor, right_click));
+
+    ChartClickCapture live;
+    RememberCursorLatLon(live, menu_cursor);
+    EXPECT(ChartClickAnchor(live, anchor));
+    EXPECT(NearLatLon(anchor, menu_cursor));
+
+    ChartClickCapture replaced;
+    RememberChartRightClick(replaced, menu_cursor);
+    FreezeChartClick(replaced);
+    BeginChartRightClick(replaced);
+    RememberChartRightClick(replaced, right_click);
+    RememberCursorLatLon(replaced, menu_cursor);
+    FreezeChartClick(replaced);
+    RememberCursorLatLon(replaced, {0.0, 0.0});
+    EXPECT(ChartClickAnchor(replaced, anchor));
+    EXPECT(NearLatLon(anchor, right_click));
+
+    ChartClickCapture ignored;
+    RememberChartRightClick(ignored, right_click);
+    RememberCursorLatLon(ignored, {std::nan(""), 0.0});
+    RememberChartRightClick(ignored, {std::nan(""), 4.0});
+    EXPECT(ChartClickAnchor(ignored, anchor));
+    EXPECT(NearLatLon(anchor, right_click));
+
+    ToolSession from_menu;
+    from_menu.compass_enabled = false;
+    from_menu.ruler_bearing_deg = 33.0;
+    from_menu.compass_radius_nm = 2.0;
+    EXPECT(CenterChartDividersHere(from_menu, anchor));
+    EXPECT(from_menu.compass_enabled);
+    EXPECT(NearLatLon(from_menu.compass_center, right_click));
+    EXPECT(!from_menu.ruler_placed);
+    EXPECT_NEAR(from_menu.ruler_bearing_deg, 33.0, 1e-12);
+    EXPECT_NEAR(from_menu.compass_radius_nm, 2.0, 1e-12);
+}
+
 }  // namespace
 
 int main() {
@@ -1089,6 +1257,7 @@ int main() {
     TestCoupledPersistence();
     TestSnap();
     TestChartLock();
+    TestCenterChartDividers();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed == 0 ? 0 : 1;
 }
