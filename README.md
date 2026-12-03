@@ -20,7 +20,7 @@ que o Plugin Manager do OpenCPN importa.
 - **Latest Windows Win32 build** (tag `latest`): a DLL e o `.tar.gz` mais
   recentes da `main`. Cada push na `main`, e cada disparo manual do
   workflow, substitui esses arquivos pela compilação nova.
-- Tags `v*` (por exemplo `v1.0.5`): a release com o nome da tag, com os
+- Tags `v*` (por exemplo `v1.0.6`): a release com o nome da tag, com os
   binários daquela versão.
 
 Nos pull requests o workflow só guarda o artefato do Actions. A release
@@ -31,6 +31,8 @@ não muda.
 **Régua paralela.** Uma reta na marcação verdadeira escolhida, de `0,0°` a
 `359,9°`. No campo do painel, `233.5` e `233,5` são a mesma marcação:
 ponto e vírgula são intercambiáveis, sem depender do idioma do Windows.
+A vírgula entra mesmo com o número já formatado, sem selecionar o texto,
+e colar `233,5` ou `0.23` substitui o campo.
 `000°` é o norte e o sentido é horário, como na rosa dos ventos.
 O rótulo mostra a marcação e a recíproca, por exemplo `045.0° / 225.0°`.
 A linha é uma loxodromia: na carta de Mercator ela continua reta e com a
@@ -205,7 +207,7 @@ tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.5_msvc-wx32-10-x86.tar.gz`
+- `build\navtools_pi-1.0.6_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
@@ -234,11 +236,11 @@ Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
 `%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
 arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
 ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
-sessão. A versão deste pacote é `1.0.5`, para o gerenciador tratar a
-troca como atualização em relação à `1.0.4`.
+sessão. A versão deste pacote é `1.0.6`, para o gerenciador tratar a
+troca como atualização em relação à `1.0.5`.
 
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.5_msvc-wx32-10-x86.tar.gz`.
+2. Escolha `navtools_pi-1.0.6_msvc-wx32-10-x86.tar.gz`.
 3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 

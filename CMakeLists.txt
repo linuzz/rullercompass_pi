@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(navtools_pi VERSION 1.0.5 LANGUAGES CXX)
+project(navtools_pi VERSION 1.0.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,14 +79,6 @@ if(NAVTOOLS_BUILD_PLUGIN)
                           OUTPUT_NAME "navtools_pi"
                           SUFFIX ".dll")
   else()
-    find_package(PkgConfig)
-    if(PkgConfig_FOUND)
-      pkg_check_modules(GTK3 gtk+-3.0)
-    endif()
-    if(GTK3_FOUND)
-      target_include_directories(navtools_pi PRIVATE ${GTK3_INCLUDE_DIRS})
-      target_compile_definitions(navtools_pi PRIVATE NAVTOOLS_HAVE_GTK=1)
-    endif()
     target_compile_options(navtools_pi PRIVATE -Wall -Wextra -Wno-unused-parameter)
     # GetCanvasPixLL, GetDoubleCanvasPixLL, os construtores de opencpn_plugin_* e o restante da API
     # são resolvidos quando o OpenCPN carrega o .so.

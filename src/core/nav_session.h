@@ -8,6 +8,7 @@
 #include "nav_geometry.h"
 
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <string>
 
@@ -52,6 +53,29 @@ bool ParseFlexibleDecimal(const std::string& text, double& value);
 // "233," com '.' vira "233."; "0.23" com ',' vira "0,23". Texto incompleto
 // ("-", "233,", "1e-") permanece digitável. Lixo volta sem troca de separador.
 std::string DecimalTextForSeparator(const std::string& text, char accepted);
+
+// Texto depois de digitar '.' ou ',' em [from, to). A seleção é substituída.
+// Sem seleção, se já há separador, ele vira o caractere digitado e os
+// dígitos ficam: "233.0" + ',' é "233,0" em qualquer posição do cursor.
+// Sem separador, o caractere entra no cursor. A vírgula aparece sem
+// selecionar o número que já está formatado.
+struct DecimalEdit {
+    std::string text;
+    std::size_t cursor = 0;
+};
+
+DecimalEdit ApplyDecimalSeparator(const std::string& text, std::size_t from, std::size_t to, char typed);
+
+// "233,5" e "0.23" substituem o campo inteiro. false se não for um número.
+// O texto devolvido guarda o separador que o usuário colou.
+bool DecimalPasteReplacement(const std::string& clipboard, std::string& replacement);
+
+// Último '.' ou ',' do texto. Sem separador, devolve fallback ('.' ou ',').
+char DecimalSeparatorIn(const std::string& text, char fallback);
+
+// Valor com casas fixas e separador explícito, independente do locale do C.
+// FormatFixedDecimal(233.0, 1, ',') == "233,0"; (2.5, 2, '.') == "2.50".
+std::string FormatFixedDecimal(double value, int digits, char separator);
 
 // Liga ou desliga o acoplamento. Ao ligar, alinha na hora.
 // Se os dois já têm posição, a régua vai para o centro do compasso.

@@ -1388,6 +1388,75 @@ void TestFlexibleDecimal() {
     EXPECT_NEAR(loaded.compass_radius_nm, 0.23, 1e-9);
 }
 
+void TestDecimalKeystroke() {
+    auto edit = [](const std::string& text, std::size_t from, std::size_t to, char typed) {
+        return ApplyDecimalSeparator(text, from, to, typed);
+    };
+    // O valor já formatado tem separador. A vírgula entra sem seleção e sem mudar os dígitos.
+    const DecimalEdit comma_end = edit("233.0", 5, 5, ',');
+    EXPECT(comma_end.text == "233,0");
+    EXPECT(comma_end.cursor == 5);
+    const DecimalEdit comma_on_dot = edit("233.0", 3, 3, ',');
+    EXPECT(comma_on_dot.text == "233,0");
+    EXPECT(comma_on_dot.cursor == 3);
+    const DecimalEdit comma_start = edit("0.23", 0, 0, ',');
+    EXPECT(comma_start.text == "0,23");
+    EXPECT(comma_start.cursor == 0);
+    EXPECT(edit("2.50", 4, 4, ',').text == "2,50");
+    EXPECT(edit("2.00", 1, 1, ',').text == "2,00");
+    EXPECT(edit("233,0", 5, 5, '.').text == "233.0");
+    EXPECT(edit("0,23", 2, 2, '.').text == "0.23");
+    // A mesma vírgula de novo não duplica o separador nem é recusada.
+    const DecimalEdit again = edit("233,0", 4, 4, ',');
+    EXPECT(again.text == "233,0");
+    EXPECT(again.cursor == 4);
+    EXPECT(edit("2.50", 1, 1, '.').text == "2.50");
+
+    const DecimalEdit inserted = edit("233", 3, 3, ',');
+    EXPECT(inserted.text == "233,");
+    EXPECT(inserted.cursor == 4);
+    const DecimalEdit moved = edit("233", 1, 1, ',');
+    EXPECT(moved.text == "2,33");
+    EXPECT(moved.cursor == 2);
+    EXPECT(edit("", 0, 0, ',').text == ",");
+
+    const DecimalEdit replaced = edit("2.00", 0, 4, ',');
+    EXPECT(replaced.text == ",");
+    EXPECT(replaced.cursor == 1);
+    const DecimalEdit only_sep = edit("12.50", 2, 3, ',');
+    EXPECT(only_sep.text == "12,50");
+    EXPECT(only_sep.cursor == 3);
+    EXPECT(edit("1.234,56", 8, 8, '.').text == "1234.56");
+
+    std::string pasted;
+    EXPECT(DecimalPasteReplacement("233,5", pasted));
+    EXPECT(pasted == "233,5");
+    EXPECT(DecimalPasteReplacement("0.23", pasted));
+    EXPECT(pasted == "0.23");
+    EXPECT(DecimalPasteReplacement("  0,50  ", pasted));
+    EXPECT(pasted == "0,50");
+    EXPECT(DecimalPasteReplacement("1.234,56", pasted));
+    EXPECT(pasted == "1234,56");
+    EXPECT(DecimalPasteReplacement("1,234.56", pasted));
+    EXPECT(pasted == "1234.56");
+    EXPECT(!DecimalPasteReplacement("abc", pasted));
+    EXPECT(!DecimalPasteReplacement("12,3abc", pasted));
+    EXPECT(!DecimalPasteReplacement("", pasted));
+
+    EXPECT(FormatFixedDecimal(233.0, 1, ',') == "233,0");
+    EXPECT(FormatFixedDecimal(0.23, 2, '.') == "0.23");
+    EXPECT(FormatFixedDecimal(2.5, 2, ',') == "2,50");
+    EXPECT(FormatFixedDecimal(0.01, 2, '.') == "0.01");
+    EXPECT(FormatFixedDecimal(0.0, 1, ',') == "0,0");
+    EXPECT(FormatFixedDecimal(359.9, 1, '.') == "359.9");
+    EXPECT(FormatFixedDecimal(9999.0, 2, ',') == "9999,00");
+    EXPECT(FormatFixedDecimal(-1.5, 1, ',') == "-1,5");
+    EXPECT(DecimalSeparatorIn("233.0", ',') == '.');
+    EXPECT(DecimalSeparatorIn("0,23", '.') == ',');
+    EXPECT(DecimalSeparatorIn("233", ',') == ',');
+    EXPECT(DecimalSeparatorIn("1.234,56", '.') == ',');
+}
+
 void TestChartLock() {
     EXPECT(kChartLockSeconds == 600.0);
     ChartLockState idle;
@@ -1636,6 +1705,7 @@ int main() {
     TestRulerDirectionStableAtZoom();
     TestPointerDragModes();
     TestFlexibleDecimal();
+    TestDecimalKeystroke();
     TestChartLock();
     TestCenterChartDividers();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
