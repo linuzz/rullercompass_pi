@@ -90,7 +90,8 @@ if(NAVTOOLS_BUILD_PLUGIN)
     set_target_properties(navtools_pi PROPERTIES
                           PREFIX "lib"
                           OUTPUT_NAME "navtools_pi"
-                          NO_SONAME ON)
+                          NO_SONAME ON
+                          SKIP_BUILD_RPATH ON)
   endif()
 
   if(WIN32 AND wxWidgets_LIB_DIR)
@@ -164,18 +165,47 @@ if(NAVTOOLS_BUILD_PLUGIN)
       VERBATIM)
     add_dependencies(package_plugin navtools_translations)
   else()
-    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_linux")
+    # O OpenCPN 5.12 no Ubuntu 24.04 grava PKG_TARGET como ubuntu-${ARCH}
+    # (ubuntu-x86_64). O infixo -wx32 só entra no Ubuntu 22.04. O Flatpak
+    # oficial do Flathub usa flatpak-x86_64 e a runtime-version do manifesto
+    # (25.08 nesta entrega). Os três valores são os que o Importar plugin
+    # compara; um build Flatpak ou de outra distro sobrescreve na linha do cmake.
+    set(NAVTOOLS_TARGET "ubuntu-x86_64" CACHE STRING
+        "Alvo do Plugin Manager no Linux (ubuntu-x86_64 ou flatpak-x86_64)")
+    set(NAVTOOLS_TARGET_VERSION "24.04" CACHE STRING
+        "Versão do alvo Linux (24.04 no Ubuntu nativo, 25.08 no Flatpak oficial)")
+    set(NAVTOOLS_TARGET_ARCH "x86_64" CACHE STRING
+        "Arquitetura do alvo Linux")
+    if(NAVTOOLS_TARGET STREQUAL "" OR NAVTOOLS_TARGET_VERSION STREQUAL "" OR NAVTOOLS_TARGET_ARCH STREQUAL "")
+      message(FATAL_ERROR "NAVTOOLS_TARGET, NAVTOOLS_TARGET_VERSION e NAVTOOLS_TARGET_ARCH não podem ser vazios.")
+    endif()
+    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
+    set(NAVTOOLS_TARBALL_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest/${NAVTOOLS_PKG_NAME}.tar.gz")
+    # O metadata Linux fica em UTF-8. O conversor Windows-1252 é só do tarball Win32:
+    # no Linux o OpenCPN lê o resumo na locale UTF-8.
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/metadata.xml.in"
+                   "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml" @ONLY)
     set(NAVTOOLS_PKG_DIR "${CMAKE_CURRENT_BINARY_DIR}/package")
+    set(NAVTOOLS_DATA_DIR "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/share/opencpn/plugins/navtools_pi/data")
     add_custom_target(package_plugin
       COMMAND ${CMAKE_COMMAND} -E rm -rf "${NAVTOOLS_PKG_DIR}"
       COMMAND ${CMAKE_COMMAND} -E rm -f "${CMAKE_CURRENT_BINARY_DIR}/${NAVTOOLS_PKG_NAME}.tar.gz"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/lib/opencpn"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_DATA_DIR}"
       COMMAND ${CMAKE_COMMAND} -E make_directory
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/share/locale/pt_BR/LC_MESSAGES"
       COMMAND ${CMAKE_COMMAND} -E make_directory
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/share/locale/pt/LC_MESSAGES"
       COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:navtools_pi>"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/lib/opencpn/$<TARGET_FILE_NAME:navtools_pi>"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/data/toolbar.svg"
+              "${NAVTOOLS_DATA_DIR}/toolbar.svg"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/data/toolbar_rollover.svg"
+              "${NAVTOOLS_DATA_DIR}/toolbar_rollover.svg"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/data/toolbar_toggled.svg"
+              "${NAVTOOLS_DATA_DIR}/toolbar_toggled.svg"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
+              "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/metadata.xml"
       COMMAND ${CMAKE_COMMAND} -E copy "${NAVTOOLS_MO_PT_BR}"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/share/locale/pt_BR/LC_MESSAGES/${NAVTOOLS_CATALOG}.mo"
       COMMAND ${CMAKE_COMMAND} -E copy "${NAVTOOLS_MO_PT}"
@@ -185,7 +215,7 @@ if(NAVTOOLS_BUILD_PLUGIN)
               --format=gnutar "${NAVTOOLS_PKG_NAME}"
       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
       DEPENDS navtools_pi
-      COMMENT "Gera o tarball Linux com share/locale (${NAVTOOLS_PKG_NAME}.tar.gz)"
+      COMMENT "Gera o tarball do Plugin Manager (${NAVTOOLS_PKG_NAME}.tar.gz)"
       VERBATIM)
     add_dependencies(package_plugin navtools_translations)
   endif()
