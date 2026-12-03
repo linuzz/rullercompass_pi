@@ -29,6 +29,8 @@ def main(argv: list[str]) -> int:
             f"{top}/plugins/navtools_pi/data/toolbar.svg",
             f"{top}/plugins/navtools_pi/data/toolbar_rollover.svg",
             f"{top}/plugins/navtools_pi/data/toolbar_toggled.svg",
+            f"{top}/share/locale/pt_BR/LC_MESSAGES/opencpn-navtools_pi.mo",
+            f"{top}/share/locale/pt/LC_MESSAGES/opencpn-navtools_pi.mo",
         }
         missing = sorted(expected - set(names))
         if missing:
@@ -40,6 +42,21 @@ def main(argv: list[str]) -> int:
         stray = [name for name in names if name not in expected and not is_directory(name)]
         if stray:
             raise SystemExit("entradas fora do layout do Plugin Manager: " + ", ".join(stray))
+        def member(name: str) -> bytes:
+            extracted_member = archive.extractfile(name)
+            if extracted_member is None:
+                raise SystemExit(f"não foi possível ler {name}")
+            return extracted_member.read()
+
+        for language in ("pt_BR", "pt"):
+            catalog = member(f"{top}/share/locale/{language}/LC_MESSAGES/opencpn-navtools_pi.mo")
+            if catalog[:4] not in (b"\xde\x12\x04\x95", b"\x95\x12\x04\xde"):
+                raise SystemExit(f"catálogo {language} não é um .mo gettext")
+            if "Ferramentas náuticas".encode("utf-8") not in catalog:
+                raise SystemExit(f"catálogo {language} sem a tradução do diálogo")
+            if "Centralizar o compasso aqui".encode("utf-8") not in catalog:
+                raise SystemExit(f"catálogo {language} sem o menu de contexto")
+
         extracted = archive.extractfile(metadata_name)
         if extracted is None:
             raise SystemExit("não foi possível ler metadata.xml")

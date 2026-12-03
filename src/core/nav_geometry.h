@@ -58,9 +58,10 @@ double NormalizeLongitude(double degrees);
 // Marcação arredondada ao décimo, com 360.0 colapsado para 0.0.
 double RoundedBearingTenth(double degrees);
 
-// "045.0° / 225.0°"
+// "045.0° / 225.0°". O ponto decimal é o do padrão inglês, em qualquer locale.
 std::string FormatBearingPair(double bearing_deg);
 // "2.5 NM", "10 NM", "0.50" com no máximo duas casas e zeros finais removidos.
+// O ponto decimal é o do padrão inglês, em qualquer locale.
 std::string FormatRadiusNm(double radius_nm);
 
 LatLon GeodesicDestination(LatLon from, double bearing_deg, double distance_nm);

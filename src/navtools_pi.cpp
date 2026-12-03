@@ -13,6 +13,8 @@
 #include <wx/timer.h>
 #include <wx/window.h>
 
+#include "navtools_i18n.h"
+
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -20,8 +22,6 @@
 #include <string>
 
 namespace {
-
-wxString U8(const char* text) { return wxString::FromUTF8(text); }
 
 constexpr char kErblPath[] =
 #include "erbl_path.inc"
@@ -132,7 +132,7 @@ extern "C" NAVTOOLS_EXPORT opencpn_plugin* create_pi(void* plugin_manager) {
 
 extern "C" NAVTOOLS_EXPORT void destroy_pi(opencpn_plugin* plugin) { delete plugin; }
 
-navtools_pi::navtools_pi(void* plugin_manager) : opencpn_plugin_118(plugin_manager) {}
+navtools_pi::navtools_pi(void* plugin_manager) : opencpn_plugin_118(plugin_manager) { EnsureLocaleCatalog(); }
 
 navtools_pi::~navtools_pi() {
     m_shutting_down = true;
@@ -140,9 +140,10 @@ navtools_pi::~navtools_pi() {
 }
 
 int navtools_pi::Init() {
+    EnsureLocaleCatalog();
     LoadConfig();
     m_tool_id = InstallToolbarTool();
-    auto* item = new wxMenuItem(nullptr, wxID_ANY, wxString::FromUTF8(navtools::kCenterChartDividersLabel));
+    auto* item = new wxMenuItem(nullptr, wxID_ANY, _("Center chart dividers here"));
     m_center_dividers_id = AddCanvasContextMenuItem(item, this);
     if (m_center_dividers_id < 0) {
         delete item;
@@ -183,7 +184,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 8; }
+int navtools_pi::GetPlugInVersionPatch() { return 9; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -196,31 +197,30 @@ wxBitmap* navtools_pi::GetPlugInBitmap() {
     return bitmap;
 }
 
-wxString navtools_pi::GetCommonName() { return "NavTools"; }
+wxString navtools_pi::GetCommonName() { return _("NavTools"); }
 
-wxString navtools_pi::GetShortDescription() { return U8("Régua paralela e compasso náutico"); }
+wxString navtools_pi::GetShortDescription() { return _("Parallel ruler and nautical dividers"); }
 
 wxString navtools_pi::GetLongDescription() {
-    return U8(
-        "Desenha sobre a carta uma régua paralela na marcação verdadeira escolhida "
-        "e um compasso náutico com raio geodésico em milhas náuticas.\n\n"
-        "Há uma régua e um compasso por vez. Os dois são arrastáveis e guardam a "
-        "âncora em latitude e longitude, então acompanham o pan e o zoom. "
-        "É possível mantê-los juntos, com a régua passando pelo centro do compasso, "
-        "grudar a linha na tangente e no centro, ou travar o clique na carta. "
-        "Arrastar move a linha, a circunferência e a cruz; Alt, ou o ajuste no painel, "
-        "gira a marcação e muda o raio. A direção da régua é a marcação na Mercator, "
-        "estável no zoom. Os campos numéricos aceitam ponto ou vírgula digitados ou colados, "
-        "sem selecionar o texto. "
-        "O menu de contexto da carta tem Center chart dividers here, que põe o "
-        "compasso no ponto do clique direito. "
-        "Abrir a janela mostra a régua e o compasso no centro da carta visível. "
-        "Fechar a janela, ou soltar o botão da barra, esconde os dois e devolve "
-        "o clique à carta. "
-        "CENT fixa os dois no próprio navio; OFF CENT deixa-os livres. "
-        "Arrastar para mover solta o CENT. A janela abre sempre em OFF CENT.\n\n"
-        "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
-        "No Windows, a DLL é Win32 para o OpenCPN oficial 5.12.");
+    wxString text = _(
+        "Draws on the chart a parallel ruler on the chosen true bearing and nautical dividers with a geodesic "
+        "radius in nautical miles.\n\n"
+        "There is one ruler and one pair of dividers at a time. Both can be dragged and keep the anchor in "
+        "latitude and longitude, so they follow pan and zoom. They can be kept together, with the ruler passing "
+        "through the center of the dividers; the line can snap to the tangent and the center, or the click can be "
+        "locked to the chart. Dragging moves the line, the circumference, and the cross; Alt, or the adjust "
+        "control in the panel, rotates the bearing and changes the radius. The ruler's direction is the bearing "
+        "on the Mercator chart, stable under zoom. Numeric fields accept a point or a comma, typed or pasted, "
+        "without selecting the text. The chart context menu has Center chart dividers here, which places the "
+        "dividers at the right-click point. Opening the window shows the ruler and the dividers at the center of "
+        "the visible chart. Closing the window, or releasing the toolbar button, hides both and gives the click "
+        "back to the chart. CENT fixes both on own ship; OFF CENT leaves them free. Dragging to move releases "
+        "CENT. The window always opens in OFF CENT.\n\n");
+    wxString version = _(
+        "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12.");
+    version.Replace("%s", wxString::FromUTF8(NAVTOOLS_VERSION));
+    text += version;
+    return text;
 }
 
 int navtools_pi::GetToolbarToolCount() { return 1; }
@@ -967,12 +967,19 @@ wxFont navtools_pi::LabelFont() const {
     return wxFont(9, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
 }
 
+void navtools_pi::EnsureLocaleCatalog() {
+    if (m_locale_ready) {
+        return;
+    }
+    m_locale_ready = AddLocaleCatalog(wxString::FromUTF8(kNavtoolsCatalog));
+}
+
 int navtools_pi::InstallToolbarTool() {
     const wxString normal = WriteToolbarSvg(ToolbarSvgFile("normal"), "#E0E0E0");
     const wxString rollover = WriteToolbarSvg(ToolbarSvgFile("rollover"), "#FFFFFF");
     const wxString toggled = WriteToolbarSvg(ToolbarSvgFile("toggled"), "#F4F4F4");
-    const wxString tip = U8("Ferramentas náuticas");
-    const wxString help = U8("Abre a régua paralela e o compasso náutico");
+    const wxString tip = _("Nautical tools");
+    const wxString help = _("Opens the parallel ruler and the nautical dividers");
     int tool_id = -1;
     if (!normal.empty() && wxFileName::FileExists(normal) && wxFileName::FileExists(rollover) &&
         wxFileName::FileExists(toggled)) {

@@ -77,6 +77,7 @@ jobs:
           cmake --build build --config Release --target navtools_tests
           .\build\Release\navtools_tests.exe
           python tests\test_metadata_encoding.py
+          python tests\test_i18n.py
 
       - name: Plugin e tarball
         shell: cmd
@@ -218,17 +219,20 @@ jobs:
       - name: Dependências
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libwxgtk3.2-dev libgtk-3-dev libgl1-mesa-dev libglu1-mesa-dev
+          sudo apt-get install -y build-essential cmake pkg-config libwxgtk3.2-dev libgtk-3-dev libgl1-mesa-dev libglu1-mesa-dev gettext python3
 
       - name: Compilar
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
+          cmake --build build --target package_plugin
 
       - name: Testes
         run: |
           ctest --test-dir build --output-on-failure
           python3 tests/test_metadata_encoding.py
+          python3 tests/test_i18n.py
+          python3 cmake/check_linux_tarball.py build/navtools_pi-*_linux.tar.gz
 
       - name: Conferir create_pi
         run: |
