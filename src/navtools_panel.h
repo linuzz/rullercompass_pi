@@ -5,6 +5,7 @@
 class wxButton;
 class wxCheckBox;
 class wxStaticText;
+class wxToggleButton;
 class DecimalSpin;
 
 struct NavToolsState {
@@ -30,6 +31,7 @@ public:
     virtual void OnSnapEnabled(bool enabled) = 0;
     virtual void OnAdjustOnDrag(bool enabled) = 0;
     virtual void OnChartLock(bool checked) = 0;
+    virtual void OnShipCentreMode(bool centred) = 0;
     virtual void OnPanelClosed() = 0;
 };
 
@@ -42,6 +44,8 @@ public:
     void SetRadiusNm(double radius_nm);
     void SetBearingDeg(double bearing_deg);
     void SetChartLock(bool checked);
+    void SetShipCentreMode(bool centred);
+    void RestyleShipCentreButtons();
 
 private:
     void UpdateReadouts();
@@ -51,6 +55,8 @@ private:
     void OnSnapToggle(wxCommandEvent& event);
     void OnAdjustDragToggle(wxCommandEvent& event);
     void OnChartLockToggle(wxCommandEvent& event);
+    void OnCentred(wxCommandEvent& event);
+    void OnOffCentred(wxCommandEvent& event);
     void OnRulerCenter(wxCommandEvent& event);
     void OnCompassCenter(wxCommandEvent& event);
     void OnClose(wxCloseEvent& event);
@@ -66,6 +72,8 @@ private:
     wxCheckBox* m_snap = nullptr;
     wxCheckBox* m_adjust = nullptr;
     wxCheckBox* m_chart_lock = nullptr;
+    wxToggleButton* m_cent = nullptr;
+    wxToggleButton* m_offcent = nullptr;
     DecimalSpin* m_bearing = nullptr;
     DecimalSpin* m_radius = nullptr;
     wxStaticText* m_bearing_readout = nullptr;

@@ -15,19 +15,22 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <string>
 
 namespace {
 
 wxString U8(const char* text) { return wxString::FromUTF8(text); }
 
-constexpr char kToolbarSvg[] =
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">"
-    "<rect width=\"32\" height=\"32\" rx=\"4\" fill=\"#f4f1ea\"/>"
-    "<circle cx=\"16\" cy=\"16\" r=\"9\" fill=\"none\" stroke=\"#0e60b0\" stroke-width=\"2\"/>"
-    "<path d=\"M16 9v4M16 19v4M9 16h4M19 16h4\" stroke=\"#0e60b0\" stroke-width=\"1.6\"/>"
-    "<line x1=\"5\" y1=\"24\" x2=\"27\" y2=\"8\" stroke=\"#c4620c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>"
-    "</svg>";
+constexpr char kErblPath[] =
+#include "erbl_path.inc"
+    ;
+
+std::string ErblSvg(const char* fill) {
+    return std::string("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">"
+                       "<path fill=\"") +
+           fill + "\" d=\"" + kErblPath + "\"/></svg>";
+}
 
 navtools::ChartScheme SchemeFrom(PI_ColorScheme scheme) {
     switch (scheme) {
@@ -57,11 +60,12 @@ navtools::LatLon UnprojectPixel(PlugIn_ViewPort* viewport, navtools::Vec2 pixel)
     return {lat, lon};
 }
 
-wxString ToolbarSvgPath() {
-    wxFileName file(wxFileName::GetTempDir(), "navtools_pi_toolbar.svg");
+wxString WriteToolbarSvg(const wxString& file_name, const char* fill) {
+    wxFileName file(wxFileName::GetTempDir(), file_name);
     wxFile output(file.GetFullPath(), wxFile::write);
     if (output.IsOpened()) {
-        output.Write(wxString::FromUTF8(kToolbarSvg));
+        const std::string svg = ErblSvg(fill);
+        output.Write(wxString::FromUTF8(svg.c_str(), svg.size()));
         output.Close();
     }
     return file.GetFullPath();
@@ -117,7 +121,8 @@ int navtools_pi::Init() {
         delete item;
     }
     return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_CONFIG |
-           INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS;
+           INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS |
+           WANTS_NMEA_EVENTS;
 }
 
 bool navtools_pi::DeInit() {
@@ -143,7 +148,7 @@ bool navtools_pi::DeInit() {
 
 void navtools_pi::LateInit() {
     if (m_panel_open) {
-        ShowPanel(true);
+        ShowPanel(true, false);
     }
 }
 
@@ -151,7 +156,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 5; }
+int navtools_pi::GetPlugInVersionPatch() { return 7; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -181,19 +186,28 @@ wxString navtools_pi::GetLongDescription() {
         "estável no zoom. Os campos numéricos aceitam ponto ou vírgula digitados ou colados, "
         "sem selecionar o texto. "
         "O menu de contexto da carta tem Center chart dividers here, que põe o "
-        "compasso no ponto do clique direito.\n\n"
+        "compasso no ponto do clique direito. "
+        "Abrir a janela mostra a régua e o compasso no centro da carta visível. "
+        "Fechar a janela, ou soltar o botão da barra, esconde os dois e devolve "
+        "o clique à carta. "
+        "CENT fixa os dois no próprio navio; OFF CENT deixa-os livres. "
+        "Arrastar para mover solta o CENT. A janela abre sempre em OFF CENT.\n\n"
         "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
         "No Windows, a DLL é Win32 para o OpenCPN oficial 5.12.");
 }
 
 int navtools_pi::GetToolbarToolCount() { return 1; }
 
-void navtools_pi::OnToolbarToolCallback(int) { ShowPanel(!(m_panel && m_panel->IsShown())); }
+void navtools_pi::OnToolbarToolCallback(int) {
+    const bool show = !DialogIsOpen();
+    ShowPanel(show, show);
+}
 
 void navtools_pi::SetColorScheme(PI_ColorScheme scheme) {
     m_scheme = scheme;
     if (m_panel) {
         DimeWindow(m_panel);
+        m_panel->RestyleShipCentreButtons();
     }
     RefreshCanvases();
 }
@@ -201,6 +215,10 @@ void navtools_pi::SetColorScheme(PI_ColorScheme scheme) {
 void navtools_pi::SetCurrentViewPort(PlugIn_ViewPort& viewport) { Remember(&viewport); }
 
 void navtools_pi::SetCursorLatLon(double lat, double lon) { navtools::RememberCursorLatLon(m_chart_click, {lat, lon}); }
+
+void navtools_pi::SetPositionFix(PlugIn_Position_Fix& pfix) { NoteOwnship(pfix.Lat, pfix.Lon); }
+
+void navtools_pi::SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) { NoteOwnship(pfix.Lat, pfix.Lon); }
 
 void navtools_pi::PrepareContextMenu(int) { navtools::FreezeChartClick(m_chart_click); }
 
@@ -251,12 +269,19 @@ bool navtools_pi::RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPo
 
 bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
     // O RightDown abre o menu da carta. A coordenada fica registrada mesmo com
-    // Travar na carta ou Ctrl, e o evento não é consumido: o retorno continua
-    // false para o OpenCPN mostrar o popup.
+    // o diálogo fechado, com Travar na carta ou com Ctrl, e o evento não é
+    // consumido: o retorno continua false para o OpenCPN mostrar o popup.
     if (event.RightDown()) {
         CaptureChartRightClick(event);
     }
     PollChartLock();
+    const navtools::PointerDecision closed = navtools::DecideDialogPointer(DialogIsOpen(), m_drag != navtools::DragTarget::None);
+    if (closed.pass_to_chart) {
+        if (closed.end_drag) {
+            CancelDrag(true);
+        }
+        return false;
+    }
     const navtools::PointerDecision gate = navtools::DecideChartPointer(
         m_drag != navtools::DragTarget::None, m_chart_lock, event.ControlDown(), LockNowSeconds());
     if (gate.pass_to_chart) {
@@ -309,6 +334,14 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         auto tools = Snapshot();
         auto* view = const_cast<PlugIn_ViewPort*>(viewport);
         const navtools::DragMotion motion = navtools::DragMotionFor(m_drag, event.AltDown(), tools.adjust_on_drag);
+        const navtools::ShipCentreMode released = navtools::ShipCentreAfterDrag(m_ship_centre, motion);
+        if (released != m_ship_centre) {
+            m_ship_centre = released;
+            m_ownship_holding = false;
+            if (m_panel) {
+                m_panel->SetShipCentreMode(false);
+            }
+        }
         navtools::DragSample sample;
         sample.grab_radius_nm = m_grab_radius_nm;
         sample.grab_distance_nm = m_grab_distance_nm;
@@ -370,6 +403,7 @@ void navtools_pi::OnRulerCenter() {
     auto tools = Snapshot();
     navtools::CenterCoupledTool(tools, navtools::DragTarget::Ruler, {viewport->clat, viewport->clon});
     ApplySession(tools);
+    ReassertOwnshipAnchors();
     if (m_panel) {
         m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
     }
@@ -406,6 +440,7 @@ void navtools_pi::OnCompassCenter() {
     auto tools = Snapshot();
     navtools::CenterCoupledTool(tools, navtools::DragTarget::CompassCenter, {viewport->clat, viewport->clon});
     ApplySession(tools);
+    ReassertOwnshipAnchors();
     if (m_panel) {
         m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
     }
@@ -503,14 +538,7 @@ void navtools_pi::OnPanelClosed() {
     if (m_shutting_down || !m_panel) {
         return;
     }
-    const wxPoint position = m_panel->GetPosition();
-    m_panel_x = position.x;
-    m_panel_y = position.y;
-    m_panel_open = false;
-    if (m_tool_id >= 0) {
-        SetToolbarItemState(m_tool_id, false);
-    }
-    SaveConfig();
+    ShowPanel(false, false);
 }
 
 void navtools_pi::LoadConfig() {
@@ -529,6 +557,9 @@ void navtools_pi::LoadConfig() {
     navtools::ToolSession tools = navtools::ImportPluginSettings(values);
     if (tools.keep_together) {
         navtools::AlignCoupled(tools);
+    }
+    if (!tools.panel_open) {
+        navtools::HideToolsForClosedDialog(tools);
     }
     ApplySession(tools);
 }
@@ -571,19 +602,127 @@ void navtools_pi::EnsurePanel() {
     }
 }
 
-void navtools_pi::ShowPanel(bool show) {
+void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
     EnsurePanel();
     if (!m_panel) {
         return;
     }
-    m_panel->Show(show);
-    if (show) {
+    ResetShipCentreMode();
+    if (!show) {
+        const wxPoint position = m_panel->GetPosition();
+        m_panel_x = position.x;
+        m_panel_y = position.y;
+        if (m_drag != navtools::DragTarget::None) {
+            CancelDrag(false);
+        }
+        auto tools = Snapshot();
+        tools.panel_x = m_panel_x;
+        tools.panel_y = m_panel_y;
+        navtools::HideToolsForClosedDialog(tools);
+        ApplySession(tools);
+        m_center_on_next_view = false;
+        m_panel->SetEnabledFlags(false, false);
+        m_panel->Show(false);
+    } else if (center_on_chart) {
+        const PlugIn_ViewPort* viewport = ViewportForInput();
+        if (!viewport && m_vp_valid) {
+            viewport = &m_viewport;
+        }
+        navtools::LatLon center;
+        center.lat = std::numeric_limits<double>::quiet_NaN();
+        center.lon = center.lat;
+        if (viewport) {
+            center.lat = viewport->clat;
+            center.lon = viewport->clon;
+        }
+        auto tools = Snapshot();
+        m_center_on_next_view = !navtools::ShowToolsCentered(tools, center);
+        ApplySession(tools);
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+        m_panel->Show(true);
+        m_panel->Raise();
+    } else {
+        m_center_on_next_view = false;
+        m_panel_open = true;
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+        m_panel->Show(true);
         m_panel->Raise();
     }
-    m_panel_open = show;
     if (m_tool_id >= 0) {
         SetToolbarItemState(m_tool_id, show);
     }
+    m_panel->RestyleShipCentreButtons();
+    SaveConfig();
+    RefreshCanvases();
+}
+
+bool navtools_pi::DialogIsOpen() const { return m_panel && m_panel->IsShown(); }
+
+void navtools_pi::ResetShipCentreMode() {
+    m_ship_centre = navtools::ShipCentreMode::OffCentred;
+    m_ownship_holding = false;
+    if (m_panel) {
+        m_panel->SetShipCentreMode(false);
+    }
+}
+
+void navtools_pi::NoteOwnship(double lat, double lon) {
+    const navtools::OwnshipFix fix = navtools::MakeOwnshipFix(lat, lon);
+    if (!fix.valid) {
+        return;
+    }
+    m_ownship_fix = fix;
+    if (m_ship_centre != navtools::ShipCentreMode::Centred || m_shutting_down) {
+        return;
+    }
+    ApplyOwnship(!m_ownship_holding);
+}
+
+void navtools_pi::ApplyOwnship(bool engage) {
+    if (!m_ownship_fix.valid || m_ship_centre != navtools::ShipCentreMode::Centred) {
+        return;
+    }
+    auto tools = Snapshot();
+    const bool moved = engage ? navtools::EngageShipCentre(tools, m_ownship_fix)
+                              : navtools::PlaceAnchorsOnOwnship(tools, m_ownship_fix);
+    if (!moved) {
+        return;
+    }
+    if (engage) {
+        m_ownship_holding = true;
+    }
+    ApplySession(tools);
+    if (m_panel) {
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+    }
+    RefreshCanvases();
+}
+
+void navtools_pi::ReassertOwnshipAnchors() {
+    if (m_ship_centre != navtools::ShipCentreMode::Centred || !m_ownship_fix.valid) {
+        return;
+    }
+    auto tools = Snapshot();
+    if (!navtools::PlaceAnchorsOnOwnship(tools, m_ownship_fix)) {
+        return;
+    }
+    ApplySession(tools);
+}
+
+void navtools_pi::OnShipCentreMode(bool centred) {
+    if (m_shutting_down) {
+        return;
+    }
+    m_ship_centre = centred ? navtools::ShipCentreMode::Centred : navtools::ShipCentreMode::OffCentred;
+    m_ownship_holding = false;
+    if (!centred) {
+        return;
+    }
+    m_center_on_next_view = false;
+    if (!m_ownship_fix.valid) {
+        return;
+    }
+    ApplyOwnship(true);
     SaveConfig();
 }
 
@@ -599,6 +738,18 @@ void navtools_pi::Remember(PlugIn_ViewPort* viewport) {
     }
     if (canvas) {
         m_viewports[canvas] = *viewport;
+    }
+    if (m_center_on_next_view && m_panel_open && m_ship_centre == navtools::ShipCentreMode::OffCentred) {
+        auto tools = Snapshot();
+        if (navtools::ShowToolsCentered(tools, {viewport->clat, viewport->clon})) {
+            m_center_on_next_view = false;
+            ApplySession(tools);
+            if (m_panel) {
+                m_panel->SetEnabledFlags(true, true);
+            }
+            SaveConfig();
+            RefreshCanvases();
+        }
     }
     EnsureAnchors();
 }
@@ -666,6 +817,7 @@ void navtools_pi::CenterDividersAt(navtools::LatLon where) {
         return;
     }
     ApplySession(tools);
+    ReassertOwnshipAnchors();
     if (m_panel) {
         m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
     }
@@ -789,12 +941,14 @@ wxFont navtools_pi::LabelFont() const {
 }
 
 int navtools_pi::InstallToolbarTool() {
-    const wxString svg = ToolbarSvgPath();
+    const wxString normal = WriteToolbarSvg("navtools_pi_toolbar.svg", "#E0E0E0");
+    const wxString rollover = WriteToolbarSvg("navtools_pi_toolbar_rollover.svg", "#FFFFFF");
+    const wxString toggled = WriteToolbarSvg("navtools_pi_toolbar_toggled.svg", "#F4F4F4");
     const wxString tip = U8("Ferramentas náuticas");
     const wxString help = U8("Abre a régua paralela e o compasso náutico");
     int tool_id = -1;
-    if (!svg.empty() && wxFileName::FileExists(svg)) {
-        tool_id = InsertPlugInToolSVG(tip, svg, svg, svg, wxITEM_CHECK, tip, help, nullptr, -1, 0, this);
+    if (!normal.empty() && wxFileName::FileExists(normal)) {
+        tool_id = InsertPlugInToolSVG(tip, normal, rollover, toggled, wxITEM_CHECK, tip, help, nullptr, -1, 0, this);
     }
     if (tool_id <= 0) {
         wxBitmap* bitmap = GetPlugInBitmap();

@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.5 (PRs #1 a #8) e no pedido da 1.0.6, que ainda não foi mergeado. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.6 (PRs #1 a #8 e o PR #10) e no pedido da 1.0.7. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -31,7 +31,12 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Menu de contexto da carta com **Center chart dividers here**. Ver [1.0.4](#v104-menu).
 - Direção da régua pela projeção Mercator exata, estável no zoom. Ver [1.0.5, direção](#v105-direcao).
 - Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o checkbox correspondente. Ver [1.0.5, arraste](#v105-arraste). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
-- Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). A digitação da vírgula no Windows ainda falha e foi pedida de novo para a 1.0.6. Ver [1.0.6](#v106-virgula).
+- Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). No Windows, digitar e colar a vírgula funciona desde a [1.0.6](#v106-virgula), entregue no PR #10.
+- O diálogo **Ferramentas náuticas** não tem mais o texto de rodapé, e o tamanho acompanha o que ficou. Ver [1.0.7, diálogo](#v107-dialogo). Substitui a frase da 1.0.5 que pedia esse texto.
+- Fechar o diálogo ou soltar o botão da barra esconde a linha e o círculo, sincroniza o botão e devolve o clique à carta. Ver [1.0.7, diálogo](#v107-dialogo).
+- Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
+- O botão da barra é o símbolo **ERBL** em cinza-claro, sem fundo, nos estados normal, rollover e toggled. Ver [1.0.7, ícone](#v107-erbl).
+- **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada.
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -192,7 +197,7 @@ Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter 
 
 **Pedido:** por padrão, o arraste move o conjunto e mantém distância e ângulo. Modificar o raio (distância) ou o ângulo exige segurar `Alt` ou marcar o checkbox.
 
-Checkbox no painel **Ferramentas náuticas**: **Ajustar raio/ângulo ao arrastar (ou Alt)**, gravado no `wxFileConfig`. O texto curto do rodapé do painel descreve esse comportamento.
+Checkbox no painel **Ferramentas náuticas**: **Ajustar raio/ângulo ao arrastar (ou Alt)**, gravado no `wxFileConfig`. O texto curto do rodapé do painel descrevia esse comportamento; a [1.0.7](#v107-dialogo) removeu esse bloco. O arraste continua o desta seção.
 
 Sem `Alt` e com o checkbox desmarcado (mover):
 
@@ -209,19 +214,61 @@ Com `Alt` (`AltDown`) ou com o checkbox marcado (ajustar):
 
 ### 1.0.5 — ponto e vírgula nos campos numéricos (PR #8)
 
-**Estado:** em vigor como pedido. No Windows, digitar a vírgula ainda falha; essa correção foi pedida de novo na [1.0.6](#v106-virgula) e ainda não foi mergeada.
+**Estado:** em vigor. No Windows, a digitação da vírgula foi corrigida na [1.0.6](#v106-virgula), PR #10.
 
 **Pedido:** nos campos **Marcação verdadeira (°)** e **Raio (NM)**, ponto (`.`) e vírgula (`,`) são o mesmo separador decimal, de forma intercambiável, na digitação e ao colar. Não é preciso selecionar opção nenhuma e não depende do locale do Windows nem do wxWidgets. As setas de incremento continuam funcionando. `233,5` e `233.5` são a mesma marcação. `0,23` e `0.23` são o mesmo raio.
 
 <a id="v106-virgula"></a>
 
-### 1.0.6 — digitar a vírgula no Windows (em andamento)
+### 1.0.6 — digitar a vírgula no Windows (PR #10)
 
-**Estado:** pedida, ainda não mergeada na data deste registro (2026-12-03). Não há release `1.0.6`.
+**Estado:** em vigor. Entregue no PR #10, mergeado em 2026-12-03. A versão do plugin nessa entrega é `1.0.6`.
 
 **Pedido:** no Windows (OpenCPN Win32, `msvc-wx32`, wxWidgets 3.2.8), o teste da `1.0.5` (PR #8) ainda não deixava escrever a vírgula no campo. Digitar e colar `.` e `,` tem de funcionar nos campos de marcação verdadeira e de raio, em qualquer locale, sem precisar selecionar o texto antes. As setas, a edição pelo teclado, a confirmação (Enter ou saída do campo) e a sincronização com o desenho na carta continuam funcionando. A versão do plugin sobe de `1.0.5` para `1.0.6` no pull request que entregar essa correção.
 
-Quem entregar a 1.0.6 atualiza esta seção no mesmo pull request, marca o que passou a estar em vigor e não apaga o pedido da 1.0.5.
+O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como entregue no pedido da 1.0.7, que encontrou o PR #10 já mergeado.
+
+<a id="v107-dialogo"></a>
+
+### 1.0.7 — diálogo, visibilidade e centro
+
+**Estado:** em vigor. A versão passa de `1.0.6` para `1.0.7`.
+
+**Pedido:**
+
+- Retirar o bloco de texto no final do diálogo **Ferramentas náuticas**, o que começava com "Arraste a linha, a circunferência ou a cruz para mover..." e terminava com "...Nos números, ponto e vírgula valem os dois, digitados ou colados." O diálogo fica no tamanho do que sobrou, sem faixa vazia no rodapé. Isto substitui a frase da [1.0.5](#v105-arraste) que pedia esse texto. O arraste em si continua o da 1.0.5.
+- Fechar o diálogo (o X) ou desmarcar o botão do plugin na barra do OpenCPN esconde a linha da régua e o círculo do compasso. O botão da barra fica marcado com a janela aberta e desmarcado com a janela fechada. Enquanto a janela está fechada, o plugin não consome clique nem arraste na carta. O botão direito continua abrindo o menu e gravando a coordenada, como na [1.0.4](#v104-menu).
+- Abrir o diálogo pelo botão da barra mostra a linha e o círculo, os dois ligados, no centro do viewport atual. A marcação, o raio, o acoplamento, o snap e o ajuste não mudam. Com a janela já aberta, **Régua paralela**, **Compasso náutico** e **Centralizar** continuam como antes. Se o OpenCPN reabre com a janela que tinha ficado aberta, as âncoras gravadas voltam; esse restauro não é uma abertura nova pelo botão.
+
+<a id="v107-erbl"></a>
+
+### 1.0.7 — ícone ERBL na barra
+
+**Estado:** em vigor, na mesma versão `1.0.7`.
+
+**Pedido:** trocar o ícone da barra (fundo branco, azul e laranja) pelo símbolo **ERBL** da IMO MSC.1/Circ.1609: as letras ERBL em sans-serif negrito, centralizadas e legíveis no tamanho do botão. Fundo transparente, cor cinza-claro monocromática, no jeito dos ícones da barra do OpenCPN sobre `#2B2B2B` e `#333333`. Há três arquivos, um para cada estado que o OpenCPN pede: normal `#E0E0E0`, rollover `#FFFFFF` e toggled `#F4F4F4`.
+
+<a id="v107-checkbox"></a>
+
+### 1.0.7 — checkbox de ownship (substituído)
+
+**Estado:** substituído pelos botões [CENT / OFF CENT](#v107-cent) no mesmo pedido da 1.0.7, antes de ser publicado.
+
+**Pedido que deixou de valer:** uma checkbox "Fixar no próprio navio (ownship)" que nascia desmarcada a cada abertura. O Linus trocou esse controle pelos dois ícones oficiais da circular. Não implementar a checkbox.
+
+<a id="v107-cent"></a>
+
+### 1.0.7 — CENT e OFF CENT
+
+**Estado:** em vigor. Substitui a [checkbox](#v107-checkbox). A versão continua `1.0.7`.
+
+**Pedido:** no diálogo **Ferramentas náuticas**, dois botões de modo com os ícones da IMO MSC.1/Circ.1609 (Anexo, pág. 16), não uma checkbox.
+
+- **Centred (`CENT`).** Contorno de casco com a proa para nordeste (cima-direita), no centro de uma mira de quatro traços (em cima, embaixo, esquerda e direita). Fixa a âncora da régua e o centro do compasso no próprio navio (`SetPositionFix` / `SetPositionFixEx`) e acompanha o movimento enquanto o botão está selecionado. Com fix válido, os dois passam a aparecer nesse ponto. Sem fix, o modo fica armado e o primeiro fix válido leva os dois até o navio.
+- **Off centred (`OFF CENT`).** A mira de quatro traços fica deslocada para cima-esquerda e o casco para baixo-direita. A linha e o círculo ficam livres na carta.
+- O botão ativo fica destacado (toggle pressionado e rótulo em negrito) e cada um tem tooltip com o nome oficial e o que faz.
+- Abrir o diálogo começa sempre em **OFF CENT**. O modo não é gravado no `wxFileConfig` e não volta marcado numa abertura seguinte nem na sessão seguinte.
+- Em **CENT**, arrastar para mover a linha, a circunferência ou o centro passa sozinho para **OFF CENT**, e esse arraste move as ferramentas como de costume. Ajustar o raio ou a marcação (Alt ou o checkbox de ajuste) não solta o navio. **Centralizar** e **Center chart dividers here**, com **CENT** ainda ativo e com fix válido, não tiram as âncoras do navio.
 
 <a id="este-log"></a>
 

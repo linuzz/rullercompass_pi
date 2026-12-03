@@ -38,6 +38,8 @@ public:
     void SetColorScheme(PI_ColorScheme scheme) override;
     void SetCurrentViewPort(PlugIn_ViewPort& viewport) override;
     void SetCursorLatLon(double lat, double lon) override;
+    void SetPositionFix(PlugIn_Position_Fix& pfix) override;
+    void SetPositionFixEx(PlugIn_Position_Fix_Ex& pfix) override;
     void OnContextMenuItemCallback(int id) override;
     void PrepareContextMenu(int canvas_index) override;
 
@@ -57,6 +59,7 @@ public:
     void OnSnapEnabled(bool enabled) override;
     void OnAdjustOnDrag(bool enabled) override;
     void OnChartLock(bool checked) override;
+    void OnShipCentreMode(bool centred) override;
     void OnPanelClosed() override;
 
 private:
@@ -68,7 +71,12 @@ private:
     void LoadConfig();
     void SaveConfig();
     void EnsurePanel();
-    void ShowPanel(bool show);
+    void ShowPanel(bool show, bool center_on_chart);
+    bool DialogIsOpen() const;
+    void ResetShipCentreMode();
+    void NoteOwnship(double lat, double lon);
+    void ApplyOwnship(bool engage);
+    void ReassertOwnshipAnchors();
     void Remember(PlugIn_ViewPort* viewport);
     void EnsureAnchors();
     const PlugIn_ViewPort* ViewportForInput() const;
@@ -92,6 +100,7 @@ private:
     navtools::ChartClickCapture m_chart_click;
     bool m_shutting_down = false;
     bool m_panel_open = false;
+    bool m_center_on_next_view = false;
     int m_panel_x = -1;
     int m_panel_y = -1;
     NavToolsPanel* m_panel = nullptr;
@@ -108,6 +117,9 @@ private:
     bool m_keep_together = false;
     bool m_snap_enabled = false;
     bool m_adjust_on_drag = false;
+    navtools::ShipCentreMode m_ship_centre = navtools::ShipCentreMode::OffCentred;
+    navtools::OwnshipFix m_ownship_fix;
+    bool m_ownship_holding = false;
     navtools::ChartLockState m_chart_lock;
     std::unique_ptr<ChartLockTimer> m_lock_timer;
 

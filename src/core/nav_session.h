@@ -106,6 +106,121 @@ double RadiusAfterRingDrag(double start_radius_nm, double grab_distance_nm, doub
 // carta e liga os dois. Soltos, só o botão pedido se move e se liga.
 void CenterCoupledTool(ToolSession& tools, DragTarget which, LatLon chart_center);
 
+// O usuário abriu o diálogo Ferramentas náuticas. As duas ferramentas ficam
+// visíveis e no centro do viewport. A marcação, o raio, o acoplamento, o snap,
+// o ajuste e a posição da janela não mudam. panel_open fica true.
+// Centro não finito não move as âncoras e deixa as duas ocultas: o chamador
+// tenta de novo quando o viewport chegar. Devolve true quando centralizou.
+bool ShowToolsCentered(ToolSession& tools, LatLon chart_center);
+
+// O usuário fechou o diálogo ou soltou o botão da barra. A linha e o círculo
+// somem da carta. As âncoras, a marcação, o raio, o acoplamento, o snap, o
+// ajuste e a posição da janela ficam. panel_open fica false.
+void HideToolsForClosedDialog(ToolSession& tools);
+
+// Modo da carta em relação ao próprio navio. Não entra no wxFileConfig:
+// abrir o diálogo começa sempre em Off centred.
+enum class ShipCentreMode { OffCentred, Centred };
+
+inline ShipCentreMode ShipCentreModeOnDialogOpen() { return ShipCentreMode::OffCentred; }
+
+// Fix válido: latitude e longitude finitas, latitude em [-90, 90].
+// A longitude é normalizada para [-180, 180].
+struct OwnshipFix {
+    bool valid = false;
+    LatLon position{};
+};
+
+inline OwnshipFix MakeOwnshipFix(double lat, double lon) {
+    OwnshipFix fix;
+    if (!std::isfinite(lat) || !std::isfinite(lon) || lat < -90.0 || lat > 90.0) {
+        return fix;
+    }
+    fix.valid = true;
+    fix.position.lat = lat;
+    fix.position.lon = NormalizeLongitude(lon);
+    return fix;
+}
+
+// Leva as duas âncoras ao navio. Marcação, raio, acoplamento e os checkboxes
+// de cada ferramenta não mudam. Fix inválido não move nada.
+inline bool PlaceAnchorsOnOwnship(ToolSession& tools, OwnshipFix fix) {
+    if (!fix.valid || !std::isfinite(fix.position.lat) || !std::isfinite(fix.position.lon)) {
+        return false;
+    }
+    tools.ruler_anchor = fix.position;
+    tools.ruler_placed = true;
+    tools.compass_center = fix.position;
+    tools.compass_placed = true;
+    return true;
+}
+
+// Entrar em Centred com fix válido: as duas ferramentas aparecem no navio.
+inline bool EngageShipCentre(ToolSession& tools, OwnshipFix fix) {
+    if (!PlaceAnchorsOnOwnship(tools, fix)) {
+        return false;
+    }
+    tools.ruler_enabled = true;
+    tools.compass_enabled = true;
+    return true;
+}
+
+// Só acompanha o navio enquanto o modo é Centred.
+inline bool FollowOwnship(ToolSession& tools, ShipCentreMode mode, OwnshipFix fix) {
+    if (mode != ShipCentreMode::Centred) {
+        return false;
+    }
+    return PlaceAnchorsOnOwnship(tools, fix);
+}
+
+// Ícones CENT / OFF CENT (IMO MSC.1/Circ.1609, anexo, tabela de funções).
+// x cresce para a direita e y para cima. No CENT a mira e o casco dividem o
+// centro. No OFF CENT a mira fica acima-esquerda e o casco abaixo-direita.
+struct ModeIconLayout {
+    Vec2 crosshair{};
+    Vec2 ship{};
+};
+
+inline ModeIconLayout ModeIconLayoutFor(ShipCentreMode mode) {
+    if (mode == ShipCentreMode::OffCentred) {
+        return {{-1.0, 1.0}, {1.0, -1.0}};
+    }
+    return {};
+}
+
+// Casco visto de cima, proa em +y, antes de girar para nordeste.
+inline constexpr int kShipHullCount = 5;
+
+inline void ShipHullLocal(double xs[kShipHullCount], double ys[kShipHullCount]) {
+    const double x[kShipHullCount] = {0.0, 0.42, 0.34, -0.34, -0.42};
+    const double y[kShipHullCount] = {0.95, 0.05, -0.75, -0.75, 0.05};
+    for (int i = 0; i < kShipHullCount; ++i) {
+        xs[i] = x[i];
+        ys[i] = y[i];
+    }
+}
+
+// Gira o casco para a proa apontar a nordeste (x > 0 e y > 0).
+inline Vec2 RotateHullToNorthEast(double x, double y) {
+    constexpr double k = 0.7071067811865476;
+    return {x * k + y * k, -x * k + y * k};
+}
+
+struct CrosshairTick {
+    Vec2 from{};
+    Vec2 to{};
+};
+
+// Quatro traços, um em cada lado, sem se encontrarem no centro.
+inline void FourCrosshairTicks(Vec2 center, CrosshairTick ticks[4]) {
+    constexpr double gap = 0.85;
+    constexpr double length = 0.70;
+    ticks[0] = {{center.x, center.y + gap}, {center.x, center.y + gap + length}};
+    ticks[1] = {{center.x, center.y - gap}, {center.x, center.y - gap - length}};
+    ticks[2] = {{center.x - gap, center.y}, {center.x - gap - length, center.y}};
+    ticks[3] = {{center.x + gap, center.y}, {center.x + gap + length, center.y}};
+}
+
 // Texto exato do item no menu de contexto da carta (OpenCPN).
 inline constexpr char kCenterChartDividersLabel[] = "Center chart dividers here";
 
@@ -133,6 +248,16 @@ inline DragMotion DragMotionFor(DragTarget target, bool alt_down, bool adjust_on
             return DragMotion::None;
     }
     return DragMotion::None;
+}
+
+// Arrastar para mover a linha, a circunferência ou o centro solta o navio,
+// para o arraste seguir o ponteiro. Ajustar raio ou marcação não solta.
+inline ShipCentreMode ShipCentreAfterDrag(ShipCentreMode mode, DragMotion motion) {
+    if (mode == ShipCentreMode::Centred &&
+        (motion == DragMotion::MoveRuler || motion == DragMotion::MoveCompass)) {
+        return ShipCentreMode::OffCentred;
+    }
+    return mode;
 }
 
 // Amostra de um movimento do ponteiro. `moved_ll` já inclui o offset do clique
@@ -217,6 +342,20 @@ inline bool ChartPointerBlocked(const ChartLockState& state, bool ctrl_down, dou
 inline PointerDecision DecideChartPointer(bool dragging, const ChartLockState& state, bool ctrl_down, double now_seconds) {
     PointerDecision decision;
     if (ChartPointerBlocked(state, ctrl_down, now_seconds)) {
+        decision.pass_to_chart = true;
+        decision.end_drag = dragging;
+    }
+    return decision;
+}
+
+// Diálogo fechado: o plugin não fica com o clique nem com o arraste da carta.
+// Um arraste em curso termina. O botão direito não passa por aqui — quem chama
+// grava a coordenada antes e continua devolvendo o evento, para o menu da
+// carta abrir. Com o diálogo aberto, esta decisão não mexe no evento: a trava
+// e o hit-test seguem como estavam.
+inline PointerDecision DecideDialogPointer(bool dialog_open, bool dragging) {
+    PointerDecision decision;
+    if (!dialog_open) {
         decision.pass_to_chart = true;
         decision.end_drag = dragging;
     }

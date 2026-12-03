@@ -10,11 +10,13 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/clipbrd.h>
+#include <wx/dcmemory.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/spinbutt.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
+#include <wx/tglbtn.h>
 
 namespace {
 
@@ -26,6 +28,44 @@ std::string Utf8Of(const wxString& text) {
 }
 
 wxString FromUtf8(const std::string& text) { return wxString::FromUTF8(text.c_str()); }
+
+wxPoint IconPoint(navtools::Vec2 point, wxPoint origin, double pixels) {
+    return {origin.x + static_cast<int>(std::lround(point.x * pixels)),
+            origin.y - static_cast<int>(std::lround(point.y * pixels))};
+}
+
+wxBitmap ShipCentreBitmap(bool centred, const wxColour& ink, const wxColour& face) {
+    constexpr int kSize = 40;
+    wxBitmap bitmap(kSize, kSize, 24);
+    wxMemoryDC dc(bitmap);
+    dc.SetBackground(wxBrush(face));
+    dc.Clear();
+    dc.SetPen(wxPen(ink, 2));
+    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    const navtools::ModeIconLayout layout =
+        navtools::ModeIconLayoutFor(centred ? navtools::ShipCentreMode::Centred : navtools::ShipCentreMode::OffCentred);
+    const wxPoint origin(kSize / 2, kSize / 2);
+    constexpr double kPlace = 7.0;
+    navtools::CrosshairTick ticks[4];
+    navtools::FourCrosshairTicks(layout.crosshair, ticks);
+    for (const navtools::CrosshairTick& tick : ticks) {
+        dc.DrawLine(IconPoint(tick.from, origin, kPlace), IconPoint(tick.to, origin, kPlace));
+    }
+    double hull_x[navtools::kShipHullCount];
+    double hull_y[navtools::kShipHullCount];
+    navtools::ShipHullLocal(hull_x, hull_y);
+    const wxPoint ship = IconPoint(layout.ship, origin, kPlace);
+    wxPoint polygon[navtools::kShipHullCount];
+    constexpr double kHull = 8.0;
+    for (int i = 0; i < navtools::kShipHullCount; ++i) {
+        const navtools::Vec2 northeast = navtools::RotateHullToNorthEast(hull_x[i], hull_y[i]);
+        polygon[i] = wxPoint(ship.x + static_cast<int>(std::lround(northeast.x * kHull)),
+                             ship.y - static_cast<int>(std::lround(northeast.y * kHull)));
+    }
+    dc.DrawPolygon(navtools::kShipHullCount, polygon);
+    dc.SelectObject(wxNullBitmap);
+    return bitmap;
+}
 
 char LocaleSeparator() {
     const wxString info = wxLocale::GetInfo(wxLOCALE_DECIMAL_POINT, wxLOCALE_CAT_NUMBER);
@@ -357,6 +397,19 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         "Marcado, solta sozinho depois de 10 minutos e não fica gravado."));
     sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
 
+    auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
+    m_cent = new wxToggleButton(body, wxID_ANY, U8("CENT"));
+    m_cent->SetToolTip(U8(
+        "Centred (CENT). Fixa a linha e o círculo no próprio navio e acompanha o movimento. "
+        "Arrastar para mover a linha, a circunferência ou o centro passa para Off centred."));
+    m_offcent = new wxToggleButton(body, wxID_ANY, U8("OFF CENT"));
+    m_offcent->SetValue(true);
+    m_offcent->SetToolTip(U8(
+        "Off centred (OFF CENT). A linha e o círculo ficam livres na carta e não seguem o navio."));
+    mode_row->Add(m_cent, 0, wxRIGHT, 6);
+    mode_row->Add(m_offcent, 0);
+    sizer->Add(mode_row, 0, wxBOTTOM, 8);
+
     m_ruler = new wxCheckBox(body, wxID_ANY, U8("Régua paralela"));
     m_ruler->SetValue(state.ruler_enabled);
     m_ruler->SetToolTip(U8("Desenha uma loxodromia na marcação verdadeira."));
@@ -413,15 +466,6 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
     sizer->Add(m_radius_readout, 0, wxTOP, 2);
 
-    auto* hint = new wxStaticText(body, wxID_ANY, U8(
-        "Arraste a linha, a circunferência ou a cruz para mover. "
-        "Alt, ou ajustar raio/ângulo, gira a marcação na linha e muda o raio na circunferência. "
-        "A cruz continua movendo o centro. Shift gruda na tangente ou no centro. "
-        "Um clique fora da ferramenta deixa o pan e o zoom da carta como estão. "
-        "Nos números, ponto e vírgula valem os dois, digitados ou colados."));
-    hint->Wrap(280);
-    sizer->Add(hint, 0, wxTOP, 10);
-
     body->SetSizer(sizer);
     root->Add(body, 1, wxEXPAND | wxALL, 8);
     SetSizerAndFit(root);
@@ -431,6 +475,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_snap->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnSnapToggle, this);
     m_adjust->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnAdjustDragToggle, this);
     m_chart_lock->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnChartLockToggle, this);
+    m_cent->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnCentred, this);
+    m_offcent->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnOffCentred, this);
     m_ruler->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnRulerToggle, this);
     m_compass->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnCompassToggle, this);
     m_ruler_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnRulerCenter, this);
@@ -439,6 +485,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_radius->SetOnChange([this] { PublishRadius(); });
     Bind(wxEVT_CLOSE_WINDOW, &NavToolsPanel::OnClose, this);
     UpdateReadouts();
+    SetShipCentreMode(false);
+    RestyleShipCentreButtons();
 }
 
 void NavToolsPanel::AllowDestroy() { m_allow_destroy = true; }
@@ -544,6 +592,55 @@ void NavToolsPanel::SetChartLock(bool checked) {
         m_chart_lock->SetValue(checked);
     }
     m_updating = false;
+}
+
+void NavToolsPanel::SetShipCentreMode(bool centred) {
+    m_updating = true;
+    if (m_cent) {
+        m_cent->SetValue(centred);
+    }
+    if (m_offcent) {
+        m_offcent->SetValue(!centred);
+    }
+    wxFont regular = GetFont();
+    wxFont bold = regular;
+    bold.SetWeight(wxFONTWEIGHT_BOLD);
+    if (m_cent) {
+        m_cent->SetFont(centred ? bold : regular);
+    }
+    if (m_offcent) {
+        m_offcent->SetFont(centred ? regular : bold);
+    }
+    m_updating = false;
+}
+
+void NavToolsPanel::RestyleShipCentreButtons() {
+    const wxColour ink = GetForegroundColour();
+    const wxColour face = GetBackgroundColour();
+    if (m_cent) {
+        m_cent->SetBitmap(ShipCentreBitmap(true, ink, face), wxTOP);
+        m_cent->SetLabel(U8("CENT"));
+    }
+    if (m_offcent) {
+        m_offcent->SetBitmap(ShipCentreBitmap(false, ink, face), wxTOP);
+        m_offcent->SetLabel(U8("OFF CENT"));
+    }
+}
+
+void NavToolsPanel::OnCentred(wxCommandEvent&) {
+    if (m_updating || !m_host) {
+        return;
+    }
+    SetShipCentreMode(true);
+    m_host->OnShipCentreMode(true);
+}
+
+void NavToolsPanel::OnOffCentred(wxCommandEvent&) {
+    if (m_updating || !m_host) {
+        return;
+    }
+    SetShipCentreMode(false);
+    m_host->OnShipCentreMode(false);
 }
 
 void NavToolsPanel::OnChartLockToggle(wxCommandEvent&) {

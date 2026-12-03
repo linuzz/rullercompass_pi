@@ -1689,6 +1689,167 @@ void TestCenterChartDividers() {
     EXPECT_NEAR(from_menu.compass_radius_nm, 2.0, 1e-12);
 }
 
+void TestDialogAndShipCentre() {
+    const LatLon away{12.0, -40.0};
+    const LatLon other{-3.0, 10.0};
+    const LatLon view{41.0, -71.0};
+    ToolSession tools;
+    tools.ruler_enabled = false;
+    tools.ruler_placed = true;
+    tools.ruler_anchor = away;
+    tools.ruler_bearing_deg = 233.0;
+    tools.compass_enabled = true;
+    tools.compass_placed = true;
+    tools.compass_center = other;
+    tools.compass_radius_nm = 0.23;
+    tools.keep_together = false;
+    tools.snap_enabled = true;
+    tools.adjust_on_drag = true;
+    tools.panel_x = 40;
+    tools.panel_y = 18;
+    tools.panel_open = false;
+
+    EXPECT(!ShowToolsCentered(tools, {std::numeric_limits<double>::quiet_NaN(), 1.0}));
+    EXPECT(tools.panel_open);
+    EXPECT(!tools.ruler_enabled);
+    EXPECT(!tools.compass_enabled);
+    EXPECT(NearLatLon(tools.ruler_anchor, away));
+    EXPECT(NearLatLon(tools.compass_center, other));
+    EXPECT_NEAR(tools.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(tools.compass_radius_nm, 0.23, 1e-12);
+
+    EXPECT(ShowToolsCentered(tools, view));
+    EXPECT(tools.panel_open);
+    EXPECT(tools.ruler_enabled);
+    EXPECT(tools.compass_enabled);
+    EXPECT(tools.ruler_placed);
+    EXPECT(tools.compass_placed);
+    EXPECT(NearLatLon(tools.ruler_anchor, view));
+    EXPECT(NearLatLon(tools.compass_center, view));
+    EXPECT(!tools.keep_together);
+    EXPECT(tools.snap_enabled);
+    EXPECT(tools.adjust_on_drag);
+    EXPECT(tools.panel_x == 40);
+    EXPECT(tools.panel_y == 18);
+    EXPECT_NEAR(tools.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(tools.compass_radius_nm, 0.23, 1e-12);
+
+    MercatorView screen;
+    screen.center = view;
+    screen.width = 400;
+    screen.height = 300;
+    screen.view_scale_ppm = 1.0 / kMetersPerNauticalMile;
+    OverlayModel shown = BuildOverlay(SessionOverlayState(tools), screen.Frame(), [&](LatLon ll) { return screen.Project(ll); });
+    EXPECT(shown.ruler_visible);
+    EXPECT(shown.compass_visible);
+    EXPECT_NEAR(shown.compass_center.x, screen.width / 2.0, 1e-6);
+    EXPECT_NEAR(shown.compass_center.y, screen.height / 2.0, 1e-6);
+    EXPECT(DistancePointToSegment(shown.compass_center, shown.ruler_a, shown.ruler_b) < 1.0);
+
+    HideToolsForClosedDialog(tools);
+    EXPECT(!tools.panel_open);
+    EXPECT(!tools.ruler_enabled);
+    EXPECT(!tools.compass_enabled);
+    EXPECT(NearLatLon(tools.ruler_anchor, view));
+    EXPECT_NEAR(tools.ruler_bearing_deg, 233.0, 1e-12);
+    EXPECT_NEAR(tools.compass_radius_nm, 0.23, 1e-12);
+    EXPECT(tools.snap_enabled);
+    EXPECT(tools.keep_together == false);
+    OverlayModel hidden = BuildOverlay(SessionOverlayState(tools), screen.Frame(), [&](LatLon ll) { return screen.Project(ll); });
+    EXPECT(!hidden.ruler_visible);
+    EXPECT(!hidden.compass_visible);
+    EXPECT(HitTestOverlay(hidden, shown.compass_center) == DragTarget::None);
+
+    const PointerDecision shut = DecideDialogPointer(false, true);
+    EXPECT(shut.pass_to_chart);
+    EXPECT(shut.end_drag);
+    const PointerDecision shut_idle = DecideDialogPointer(false, false);
+    EXPECT(shut_idle.pass_to_chart);
+    EXPECT(!shut_idle.end_drag);
+    const PointerDecision open_drag = DecideDialogPointer(true, true);
+    EXPECT(!open_drag.pass_to_chart);
+    EXPECT(!open_drag.end_drag);
+
+    EXPECT(ShipCentreModeOnDialogOpen() == ShipCentreMode::OffCentred);
+    const ConfigValues saved = ExportPluginSettings(tools);
+    EXPECT(saved.count("Ownship") == 0);
+    EXPECT(saved.count("ShipCentre") == 0);
+    EXPECT(saved.count("CENT") == 0);
+    EXPECT(saved.at("RulerEnabled") == "0");
+    EXPECT(saved.at("PanelOpen") == "0");
+    EXPECT_NEAR(ImportPluginSettings(saved).ruler_bearing_deg, 233.0, 1e-9);
+
+    ToolSession ship = tools;
+    ship.ruler_bearing_deg = 90.0;
+    ship.compass_radius_nm = 2.5;
+    ship.keep_together = true;
+    const OwnshipFix missing = MakeOwnshipFix(std::numeric_limits<double>::quiet_NaN(), 0.0);
+    EXPECT(!missing.valid);
+    EXPECT(!EngageShipCentre(ship, missing));
+    EXPECT(NearLatLon(ship.ruler_anchor, view));
+    const OwnshipFix bad_lat = MakeOwnshipFix(91.0, 10.0);
+    EXPECT(!bad_lat.valid);
+    const OwnshipFix fix = MakeOwnshipFix(-23.5, 190.0);
+    EXPECT(fix.valid);
+    EXPECT_NEAR(fix.position.lon, -170.0, 1e-9);
+    EXPECT(EngageShipCentre(ship, fix));
+    EXPECT(ship.ruler_enabled);
+    EXPECT(ship.compass_enabled);
+    EXPECT(NearLatLon(ship.ruler_anchor, fix.position));
+    EXPECT(NearLatLon(ship.compass_center, fix.position));
+    EXPECT_NEAR(ship.ruler_bearing_deg, 90.0, 1e-12);
+    EXPECT_NEAR(ship.compass_radius_nm, 2.5, 1e-12);
+    EXPECT(ship.keep_together);
+
+    ShipCentreMode mode = ShipCentreMode::Centred;
+    const OwnshipFix next = MakeOwnshipFix(-23.4, -170.0);
+    EXPECT(FollowOwnship(ship, mode, next));
+    EXPECT(NearLatLon(ship.compass_center, next.position));
+    EXPECT(NearLatLon(ship.ruler_anchor, next.position));
+
+    EXPECT(ShipCentreAfterDrag(mode, DragMotion::MoveRuler) == ShipCentreMode::OffCentred);
+    EXPECT(ShipCentreAfterDrag(mode, DragMotion::MoveCompass) == ShipCentreMode::OffCentred);
+    EXPECT(ShipCentreAfterDrag(mode, DragMotion::AdjustRadius) == ShipCentreMode::Centred);
+    EXPECT(ShipCentreAfterDrag(mode, DragMotion::AdjustBearing) == ShipCentreMode::Centred);
+    EXPECT(ShipCentreAfterDrag(ShipCentreMode::OffCentred, DragMotion::MoveCompass) == ShipCentreMode::OffCentred);
+    mode = ShipCentreAfterDrag(mode, DragMotion::MoveCompass);
+    EXPECT(mode == ShipCentreMode::OffCentred);
+    const LatLon dragged{1.0, 2.0};
+    DragCoupledAnchor(ship, DragTarget::CompassCenter, dragged);
+    EXPECT(!FollowOwnship(ship, mode, next));
+    EXPECT(NearLatLon(ship.compass_center, dragged));
+    EXPECT(!NearLatLon(ship.compass_center, next.position));
+
+    EXPECT(ShipCentreModeOnDialogOpen() == ShipCentreMode::OffCentred);
+
+    const ModeIconLayout centred = ModeIconLayoutFor(ShipCentreMode::Centred);
+    EXPECT_NEAR(centred.crosshair.x, 0.0, 1e-12);
+    EXPECT_NEAR(centred.crosshair.y, 0.0, 1e-12);
+    EXPECT_NEAR(centred.ship.x, centred.crosshair.x, 1e-12);
+    EXPECT_NEAR(centred.ship.y, centred.crosshair.y, 1e-12);
+    const ModeIconLayout off = ModeIconLayoutFor(ShipCentreMode::OffCentred);
+    EXPECT(off.crosshair.x < 0.0);
+    EXPECT(off.crosshair.y > 0.0);
+    EXPECT(off.ship.x > 0.0);
+    EXPECT(off.ship.y < 0.0);
+    EXPECT(off.crosshair.x < off.ship.x);
+    EXPECT(off.crosshair.y > off.ship.y);
+
+    CrosshairTick ticks[4];
+    FourCrosshairTicks(centred.crosshair, ticks);
+    EXPECT(ticks[0].from.y > centred.crosshair.y && ticks[0].to.y > ticks[0].from.y);
+    EXPECT(ticks[1].from.y < centred.crosshair.y && ticks[1].to.y < ticks[1].from.y);
+    EXPECT(ticks[2].from.x < centred.crosshair.x && ticks[2].to.x < ticks[2].from.x);
+    EXPECT(ticks[3].from.x > centred.crosshair.x && ticks[3].to.x > ticks[3].from.x);
+    const Vec2 bow = RotateHullToNorthEast(0.0, 1.0);
+    EXPECT(bow.x > 0.0);
+    EXPECT(bow.y > 0.0);
+    EXPECT_NEAR(bow.x, bow.y, 1e-12);
+    const Vec2 stern = RotateHullToNorthEast(0.0, -1.0);
+    EXPECT(stern.x < 0.0);
+    EXPECT(stern.y < 0.0);
+}
+
 }  // namespace
 
 int main() {
@@ -1708,6 +1869,7 @@ int main() {
     TestDecimalKeystroke();
     TestChartLock();
     TestCenterChartDividers();
+    TestDialogAndShipCentre();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed == 0 ? 0 : 1;
 }
