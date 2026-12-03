@@ -24,6 +24,8 @@ struct ToolSession {
     double compass_radius_nm = 2;
     bool keep_together = false;
     bool snap_enabled = false;
+    // Sem Alt: arrastar move. Marcado, a linha gira a marcação e a circunferência muda o raio.
+    bool adjust_on_drag = false;
     int panel_x = -1;
     int panel_y = -1;
     bool panel_open = false;
@@ -33,13 +35,23 @@ struct ToolSession {
 inline constexpr const char* kPluginConfigKeys[] = {
     "RulerEnabled", "RulerBearing", "RulerLat",     "RulerLon",    "RulerPlaced", "CompassEnabled", "CompassRadiusNm",
     "CompassLat",   "CompassLon",   "CompassPlaced", "PanelX",     "PanelY",      "PanelOpen",      "KeepTogether",
-    "SnapEnabled",
+    "SnapEnabled",  "AdjustOnDrag",
 };
 
 using ConfigValues = std::map<std::string, std::string>;
 
 ConfigValues ExportPluginSettings(const ToolSession& tools);
 ToolSession ImportPluginSettings(const ConfigValues& values);
+
+// Ponto e vírgula são o mesmo separador decimal. "233,5" e "233.5" valem 233.5;
+// "0,23" e "0.23" valem 0.23. Se os dois aparecerem, o último é o decimal e o
+// outro sai (milhar). false se não houver número ou se sobrar texto.
+bool ParseFlexibleDecimal(const std::string& text, double& value);
+
+// Reescreve o texto para o separador que o controle aceita ('.' ou ',').
+// "233," com '.' vira "233."; "0.23" com ',' vira "0,23". Texto incompleto
+// ("-", "233,", "1e-") permanece digitável. Lixo volta sem troca de separador.
+std::string DecimalTextForSeparator(const std::string& text, char accepted);
 
 // Liga ou desliga o acoplamento. Ao ligar, alinha na hora.
 // Se os dois já têm posição, a régua vai para o centro do compasso.
@@ -53,8 +65,10 @@ void AlignCoupled(ToolSession& tools);
 // tem, os dois nascem no fallback (o centro da carta).
 void PlaceIfNeeded(ToolSession& tools, LatLon fallback);
 
-// Arraste da linha ou da cruz. A circunferência não translada.
-// Acoplados, os dois âncoras recebem exatamente o mesmo LatLon.
+// Arraste que translada a linha ou a cruz. A circunferência não entra aqui:
+// no modo mover, ApplyDragMotion chama este método com a cruz, para o centro
+// acompanhar o mouse sem perder o offset do clique. Acoplados, os dois
+// âncoras recebem exatamente o mesmo LatLon.
 void DragCoupledAnchor(ToolSession& tools, DragTarget target, LatLon moved);
 
 // Raio novo, vindo do spin ou da circunferência. Não mexe no centro nem na régua.
@@ -76,6 +90,46 @@ inline constexpr char kCenterChartDividersLabel[] = "Center chart dividers here"
 // régua não muda. A marcação verdadeira e o raio também não mudam.
 // Ponto não finito não altera a sessão. Devolve false nesse caso.
 bool CenterChartDividersHere(ToolSession& tools, LatLon click);
+
+// Sem Alt e com o checkbox desmarcado, arrastar move. Com Alt ou com o
+// checkbox, a linha gira a marcação e a circunferência muda o raio.
+// A cruz sempre move o centro.
+enum class DragMotion { None, MoveRuler, MoveCompass, AdjustRadius, AdjustBearing };
+
+inline DragMotion DragMotionFor(DragTarget target, bool alt_down, bool adjust_on_drag) {
+    const bool adjust = alt_down || adjust_on_drag;
+    switch (target) {
+        case DragTarget::Ruler:
+            return adjust ? DragMotion::AdjustBearing : DragMotion::MoveRuler;
+        case DragTarget::CompassRing:
+            return adjust ? DragMotion::AdjustRadius : DragMotion::MoveCompass;
+        case DragTarget::CompassCenter:
+            return DragMotion::MoveCompass;
+        case DragTarget::None:
+            return DragMotion::None;
+    }
+    return DragMotion::None;
+}
+
+// Amostra de um movimento do ponteiro. `moved_ll` já inclui o offset do clique
+// (MovedAnchorPixel desprojetado) e, se o snap estiver ativo, o encaixe.
+// `anchor_px` é a âncora da régua projetada agora, em torno da qual a linha gira.
+struct DragSample {
+    LatLon moved_ll{};
+    double grab_radius_nm = 0;
+    double grab_distance_nm = 0;
+    double pointer_distance_nm = 0;
+    Vec2 anchor_px{};
+    Vec2 pointer_px{};
+    double rotation_rad = 0;
+};
+
+enum class DragFeedback { None, Moved, Radius, Bearing };
+
+// Aplica um passo de arraste. Mover a circunferência translada o centro e
+// preserva o raio. Ajustar a circunferência só muda o raio. Ajustar a linha
+// só muda a marcação, em torno da âncora.
+DragFeedback ApplyDragMotion(ToolSession& tools, DragTarget target, bool alt_down, const DragSample& sample);
 
 // O snap só age com as duas ferramentas visíveis e o acoplamento desligado.
 // Vale com o checkbox marcado ou com Shift preso neste arraste.

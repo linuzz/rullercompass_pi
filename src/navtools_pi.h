@@ -55,6 +55,7 @@ public:
     void OnCompassCenter() override;
     void OnKeepTogether(bool enabled) override;
     void OnSnapEnabled(bool enabled) override;
+    void OnAdjustOnDrag(bool enabled) override;
     void OnChartLock(bool checked) override;
     void OnPanelClosed() override;
 
@@ -106,6 +107,7 @@ private:
     navtools::LatLon m_compass_center;
     bool m_keep_together = false;
     bool m_snap_enabled = false;
+    bool m_adjust_on_drag = false;
     navtools::ChartLockState m_chart_lock;
     std::unique_ptr<ChartLockTimer> m_lock_timer;
 

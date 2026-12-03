@@ -7,6 +7,7 @@
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
+#include <wx/geometry.h>
 #include <wx/menu.h>
 #include <wx/timer.h>
 #include <wx/window.h>
@@ -40,6 +41,20 @@ navtools::ChartScheme SchemeFrom(PI_ColorScheme scheme) {
         default:
             return navtools::ChartScheme::Day;
     }
+}
+
+navtools::Vec2 ProjectLatLon(PlugIn_ViewPort* viewport, navtools::LatLon point) {
+    wxPoint2DDouble pixel;
+    GetDoubleCanvasPixLL(viewport, &pixel, point.lat, point.lon);
+    return {pixel.m_x, pixel.m_y};
+}
+
+navtools::LatLon UnprojectPixel(PlugIn_ViewPort* viewport, navtools::Vec2 pixel) {
+    double lat = 0;
+    double lon = 0;
+    GetCanvasLLPix(viewport, wxPoint(static_cast<int>(std::lround(pixel.x)), static_cast<int>(std::lround(pixel.y))), &lat,
+                   &lon);
+    return {lat, lon};
 }
 
 wxString ToolbarSvgPath() {
@@ -136,7 +151,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 4; }
+int navtools_pi::GetPlugInVersionPatch() { return 5; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -161,6 +176,9 @@ wxString navtools_pi::GetLongDescription() {
         "âncora em latitude e longitude, então acompanham o pan e o zoom. "
         "É possível mantê-los juntos, com a régua passando pelo centro do compasso, "
         "grudar a linha na tangente e no centro, ou travar o clique na carta. "
+        "Arrastar move a linha, a circunferência e a cruz; Alt, ou o ajuste no painel, "
+        "gira a marcação e muda o raio. A direção da régua é a marcação na Mercator, "
+        "estável no zoom. Os campos numéricos aceitam ponto ou vírgula. "
         "O menu de contexto da carta tem Center chart dividers here, que põe o "
         "compasso no ponto do clique direito.\n\n"
         "Versão " NAVTOOLS_VERSION ". API do OpenCPN 1.18. "
@@ -270,19 +288,14 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         }
         m_drag = hit;
         m_grab_px = mouse;
+        m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
+        m_grab_anchor_px = ProjectLatLon(const_cast<PlugIn_ViewPort*>(viewport), m_grab_ll);
+        m_grab_radius_nm = m_radius_nm;
         if (hit == navtools::DragTarget::CompassRing) {
-            double lat = 0;
-            double lon = 0;
-            GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
-                           wxPoint(static_cast<int>(std::lround(mouse.x)), static_cast<int>(std::lround(mouse.y))), &lat,
-                           &lon);
-            m_grab_radius_nm = m_radius_nm;
-            m_grab_distance_nm = navtools::GeodesicDistanceNm(m_compass_center, {lat, lon});
+            const navtools::LatLon pointer = UnprojectPixel(const_cast<PlugIn_ViewPort*>(viewport), mouse);
+            m_grab_distance_nm = navtools::GeodesicDistanceNm(m_compass_center, pointer);
         } else {
-            m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
-            wxPoint anchor_px;
-            GetCanvasPixLL(const_cast<PlugIn_ViewPort*>(viewport), &anchor_px, m_grab_ll.lat, m_grab_ll.lon);
-            m_grab_anchor_px = {static_cast<double>(anchor_px.x), static_cast<double>(anchor_px.y)};
+            m_grab_distance_nm = 0;
         }
         wxWindow* canvas = Canvas();
         if (canvas && !canvas->HasCapture()) {
@@ -292,35 +305,35 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
     }
 
     if (m_drag != navtools::DragTarget::None && (event.Dragging() || event.LeftIsDown())) {
-        if (m_drag == navtools::DragTarget::CompassRing) {
-            double lat = 0;
-            double lon = 0;
-            GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
-                           wxPoint(static_cast<int>(std::lround(mouse.x)), static_cast<int>(std::lround(mouse.y))), &lat,
-                           &lon);
-            const double distance = navtools::GeodesicDistanceNm(m_compass_center, {lat, lon});
-            auto tools = Snapshot();
-            navtools::SetCompassRadius(tools, navtools::RadiusAfterRingDrag(m_grab_radius_nm, m_grab_distance_nm, distance));
-            ApplySession(tools);
-            if (m_panel) {
-                m_panel->SetRadiusNm(m_radius_nm);
-            }
-            RefreshCanvases();
-            return true;
-        }
-        const navtools::Vec2 moved = navtools::MovedAnchorPixel(m_grab_anchor_px, m_grab_px, mouse);
-        double lat = 0;
-        double lon = 0;
-        GetCanvasLLPix(const_cast<PlugIn_ViewPort*>(viewport),
-                       wxPoint(static_cast<int>(std::lround(moved.x)), static_cast<int>(std::lround(moved.y))), &lat,
-                       &lon);
-        navtools::LatLon proposed{lat, lon};
         auto tools = Snapshot();
-        if (navtools::SnapGestureActive(tools, event.ShiftDown())) {
-            proposed = SnapDrag(m_drag, proposed, *viewport);
+        auto* view = const_cast<PlugIn_ViewPort*>(viewport);
+        const navtools::DragMotion motion = navtools::DragMotionFor(m_drag, event.AltDown(), tools.adjust_on_drag);
+        navtools::DragSample sample;
+        sample.grab_radius_nm = m_grab_radius_nm;
+        sample.grab_distance_nm = m_grab_distance_nm;
+        sample.pointer_px = mouse;
+        sample.rotation_rad = viewport->rotation;
+        sample.anchor_px = ProjectLatLon(view, m_ruler_anchor);
+        const navtools::Vec2 moved_px = navtools::MovedAnchorPixel(m_grab_anchor_px, m_grab_px, mouse);
+        sample.moved_ll = UnprojectPixel(view, moved_px);
+        if (motion == navtools::DragMotion::MoveRuler || motion == navtools::DragMotion::MoveCompass) {
+            if (navtools::SnapGestureActive(tools, event.ShiftDown())) {
+                const navtools::DragTarget snap_target = motion == navtools::DragMotion::MoveRuler
+                                                             ? navtools::DragTarget::Ruler
+                                                             : navtools::DragTarget::CompassCenter;
+                sample.moved_ll = SnapDrag(snap_target, sample.moved_ll, *viewport);
+            }
+        } else if (motion == navtools::DragMotion::AdjustRadius) {
+            const navtools::LatLon pointer = UnprojectPixel(view, mouse);
+            sample.pointer_distance_nm = navtools::GeodesicDistanceNm(m_compass_center, pointer);
         }
-        navtools::DragCoupledAnchor(tools, m_drag, proposed);
+        const navtools::DragFeedback feedback = navtools::ApplyDragMotion(tools, m_drag, event.AltDown(), sample);
         ApplySession(tools);
+        if (m_panel && feedback == navtools::DragFeedback::Radius) {
+            m_panel->SetRadiusNm(m_radius_nm);
+        } else if (m_panel && feedback == navtools::DragFeedback::Bearing) {
+            m_panel->SetBearingDeg(m_bearing_deg);
+        }
         RefreshCanvases();
         return true;
     }
@@ -409,6 +422,11 @@ void navtools_pi::OnKeepTogether(bool enabled) {
 
 void navtools_pi::OnSnapEnabled(bool enabled) {
     m_snap_enabled = enabled;
+    SaveConfig();
+}
+
+void navtools_pi::OnAdjustOnDrag(bool enabled) {
+    m_adjust_on_drag = enabled;
     SaveConfig();
 }
 
@@ -542,6 +560,7 @@ void navtools_pi::EnsurePanel() {
     state.compass_radius_nm = m_radius_nm;
     state.keep_together = m_keep_together;
     state.snap_enabled = m_snap_enabled;
+    state.adjust_on_drag = m_adjust_on_drag;
     m_panel = new NavToolsPanel(Canvas(), this, state);
     DimeWindow(m_panel);
     if (m_panel_x >= 0 && m_panel_y >= 0) {
@@ -604,6 +623,7 @@ navtools::ToolSession navtools_pi::Snapshot() const {
     tools.compass_radius_nm = m_radius_nm;
     tools.keep_together = m_keep_together;
     tools.snap_enabled = m_snap_enabled;
+    tools.adjust_on_drag = m_adjust_on_drag;
     tools.panel_x = m_panel_x;
     tools.panel_y = m_panel_y;
     tools.panel_open = m_panel_open;
@@ -621,6 +641,7 @@ void navtools_pi::ApplySession(const navtools::ToolSession& tools) {
     m_radius_nm = tools.compass_radius_nm;
     m_keep_together = tools.keep_together;
     m_snap_enabled = tools.snap_enabled;
+    m_adjust_on_drag = tools.adjust_on_drag;
     m_panel_x = tools.panel_x;
     m_panel_y = tools.panel_y;
     m_panel_open = tools.panel_open;
@@ -704,20 +725,16 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
     frame.rotation_rad = viewport.rotation;
 
     PlugIn_ViewPort copy = viewport;
-    return navtools::BuildOverlay(state, frame, [&copy](navtools::LatLon point) {
-        wxPoint pixel;
-        GetCanvasPixLL(&copy, &pixel, point.lat, point.lon);
-        return navtools::Vec2{static_cast<double>(pixel.x), static_cast<double>(pixel.y)};
-    });
+    // GetDoubleCanvasPixLL projeta a âncora da régua sem arredondar para wxPoint.
+    // A direção da reta não usa essa diferença de pixels.
+    return navtools::BuildOverlay(state, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
 }
 
 navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
                                          navtools::LatLon proposed,
                                          const PlugIn_ViewPort& viewport) const {
     auto project = [&viewport](navtools::LatLon point) {
-        wxPoint pixel;
-        GetCanvasPixLL(const_cast<PlugIn_ViewPort*>(&viewport), &pixel, point.lat, point.lon);
-        return navtools::Vec2{static_cast<double>(pixel.x), static_cast<double>(pixel.y)};
+        return ProjectLatLon(const_cast<PlugIn_ViewPort*>(&viewport), point);
     };
     auto unproject = [&viewport](navtools::Vec2 pixel) {
         double lat = 0;
