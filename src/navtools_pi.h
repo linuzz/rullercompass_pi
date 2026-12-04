@@ -50,6 +50,7 @@ public:
     bool RenderOverlayMultiCanvas(wxDC& dc, PlugIn_ViewPort* viewport, int canvas_index, int priority) override;
     bool RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPort* viewport, int canvas_index, int priority) override;
     bool MouseEventHook(wxMouseEvent& event) override;
+    bool KeyboardEventHook(wxKeyEvent& event) override;
 
     void OnRulerEnabled(bool enabled) override;
     void OnRulerBearing(double degrees) override;
@@ -64,6 +65,8 @@ public:
     void OnShipCentreMode(bool centred) override;
     void OnPanelClosed() override;
     void OnSavePencilMark() override;
+    void OnCancelPencilSelect() override;
+    void OnQuickErbl() override;
     void OnPencilVisible(const std::string& id, bool visible) override;
     void OnPencilCenterChart(const std::string& id) override;
     void OnPencilRename(const std::string& id, const std::string& name) override;
@@ -96,6 +99,13 @@ private:
     navtools::OverlayModel MakeModel(const PlugIn_ViewPort& viewport) const;
     navtools::PencilDraw MakePencil(const PlugIn_ViewPort& viewport) const;
     void SyncPencilPanel();
+    void CancelAreaSelect();
+    void ShowSelectCursor(bool on);
+    void UpdatePencilHover(const wxMouseEvent& event);
+    bool HandleAreaPointer(wxMouseEvent& event);
+    void CommitAreaSelection(bool circle, navtools::Vec2 point, navtools::RectD rect);
+    void ReleaseAreaCapture();
+    double ClickRadiusPx() const;
     const navtools::PencilMark* FindPencil(const std::string& id) const;
     void RefreshCanvases() const;
     void CancelDrag(bool save);
@@ -134,6 +144,15 @@ private:
     bool m_adjust_on_drag = false;
     std::vector<navtools::PencilMark> m_pencil_marks;
     int m_pencil_seq = 1;
+    navtools::AreaGesture m_area;
+    bool m_area_preview = false;
+    navtools::RectD m_area_rect{};
+    bool m_area_captured = false;
+    bool m_select_cursor = false;
+    bool m_hover_on = false;
+    std::string m_hover_text;
+    std::string m_hover_id;
+    navtools::Vec2 m_hover_px{};
     navtools::ShipCentreMode m_ship_centre = navtools::ShipCentreMode::OffCentred;
     navtools::OwnshipFix m_ownship_fix;
     bool m_ownship_holding = false;

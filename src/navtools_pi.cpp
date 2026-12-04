@@ -5,6 +5,8 @@
 #include "panel_layout.h"
 
 #include <wx/app.h>
+#include <wx/cursor.h>
+#include <wx/display.h>
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
@@ -217,8 +219,8 @@ int navtools_pi::Init() {
     if (m_center_dividers_id < 0) {
         delete item;
     }
-    return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_CONFIG |
-           INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS |
+    return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_KEYBOARD_EVENTS |
+           WANTS_CONFIG | INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS |
            WANTS_NMEA_EVENTS;
 }
 
@@ -230,6 +232,10 @@ bool navtools_pi::DeInit() {
     }
     StopChartLockTimer();
     CancelDrag(false);
+    m_area = {};
+    m_area_preview = false;
+    ReleaseAreaCapture();
+    ShowSelectCursor(false);
     SaveConfig();
     if (m_tool_id >= 0) {
         RemovePlugInTool(m_tool_id);
@@ -286,8 +292,9 @@ wxString navtools_pi::GetLongDescription() {
         "ruler (EBL) and the dividers (VRM) at the center of the visible chart. Closing the window, or releasing the "
         "toolbar button, hides both and gives the click back to the chart. CENT fixes both on own ship; OFF CENT leaves "
         "them free. Dragging to move releases CENT. The window always opens in OFF CENT. Saving the current "
-        "ERBL leaves a pencil-gray marking fixed in latitude and longitude; it hides when the window closes and "
-        "comes back when the window opens.\n\n");
+        "ERBL asks for an area on the chart and keeps, in pencil gray, only the part that falls inside, fixed in "
+        "latitude and longitude. The range and the bearing show when the pointer rests on the mark. New ERBL selects "
+        "the range, then the true bearing. It hides when the window closes and comes back when the window opens.\n\n");
     wxString version = _(
         "Version %s. OpenCPN API 1.18. On Windows, the DLL is Win32 for official OpenCPN 5.12.");
     version.Replace("%s", wxString::FromUTF8(NAVTOOLS_VERSION));
@@ -353,6 +360,10 @@ bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
         navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont());
         drew = true;
     }
+    if (m_area_preview) {
+        navtools::DrawSelectionBoxDC(dc, m_area_rect, SchemeFrom(m_scheme));
+        drew = true;
+    }
     return drew;
 }
 
@@ -369,6 +380,10 @@ bool navtools_pi::RenderGLOverlay(wxGLContext*, PlugIn_ViewPort* viewport) {
     }
     if (m_ruler_enabled || m_compass_enabled) {
         navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        drew = true;
+    }
+    if (m_area_preview) {
+        navtools::DrawSelectionBoxGL(m_area_rect, SchemeFrom(m_scheme), viewport->pix_width, viewport->pix_height);
         drew = true;
     }
     return drew;
@@ -394,6 +409,12 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
     // consumido: o retorno continua false para o OpenCPN mostrar o popup.
     if (event.RightDown()) {
         CaptureChartRightClick(event);
+    }
+    if (HandleAreaPointer(event)) {
+        return true;
+    }
+    if (event.Moving() && m_area.phase != navtools::AreaPhase::Down) {
+        UpdatePencilHover(event);
     }
     PollChartLock();
     // No Android o painel arma este toque no lugar do botão direito. O menu
@@ -714,12 +735,42 @@ void navtools_pi::OnSavePencilMark() {
     if (m_shutting_down) {
         return;
     }
-    auto tools = Snapshot();
-    if (!navtools::SavePencilMark(tools, static_cast<double>(std::time(nullptr)))) {
+    const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::Toggle, {});
+    m_area = update.gesture;
+    m_area_preview = false;
+    if (m_area.phase == navtools::AreaPhase::Idle) {
+        ReleaseAreaCapture();
+        ShowSelectCursor(false);
+    } else {
+        ShowSelectCursor(true);
+    }
+    if (m_panel) {
+        m_panel->SetPencilArmed(m_area.phase != navtools::AreaPhase::Idle);
+    }
+    RefreshCanvases();
+}
+
+void navtools_pi::OnCancelPencilSelect() {
+    if (m_shutting_down) {
         return;
     }
-    ApplySession(tools);
-    SyncPencilPanel();
+    CancelAreaSelect();
+}
+
+void navtools_pi::OnQuickErbl() {
+    if (m_shutting_down) {
+        return;
+    }
+    if (!m_ruler_enabled) {
+        m_ruler_enabled = true;
+    }
+    if (!m_compass_enabled) {
+        m_compass_enabled = true;
+    }
+    EnsureAnchors();
+    if (m_panel) {
+        m_panel->SetEnabledFlags(m_ruler_enabled, m_compass_enabled);
+    }
     SaveConfig();
     RefreshCanvases();
 }
@@ -872,6 +923,9 @@ void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
     if (!show) {
         m_center_touch_armed = false;
         m_panel->SetCenterTouchArmed(false);
+        CancelAreaSelect();
+        m_hover_on = false;
+        m_hover_text.clear();
         const wxPoint position = m_panel->GetPosition();
         m_panel_x = position.x;
         m_panel_y = position.y;
@@ -1153,15 +1207,213 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
     return navtools::BuildOverlay(state, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
 }
 
+void navtools_pi::ReleaseAreaCapture() {
+    if (!m_area_captured) {
+        return;
+    }
+    m_area_captured = false;
+    wxWindow* canvas = Canvas();
+    if (canvas && canvas->HasCapture()) {
+        canvas->ReleaseMouse();
+    }
+}
+
+void navtools_pi::ShowSelectCursor(bool on) {
+    static wxCursor cross(wxCURSOR_CROSS);
+    if (on) {
+        SetCursor_PlugIn(&cross);
+        m_select_cursor = true;
+        return;
+    }
+    if (m_select_cursor) {
+        SetCursor_PlugIn(nullptr);
+        m_select_cursor = false;
+    }
+}
+
+void navtools_pi::CancelAreaSelect() {
+    const bool was_armed = m_area.phase != navtools::AreaPhase::Idle || m_area_preview;
+    m_area = {};
+    m_area_preview = false;
+    ReleaseAreaCapture();
+    ShowSelectCursor(false);
+    if (m_panel) {
+        m_panel->SetPencilArmed(false);
+    }
+    if (was_armed) {
+        RefreshCanvases();
+    }
+}
+
+double navtools_pi::ClickRadiusPx() const {
+    double ppi = 0.0;
+    double scale = 1.0;
+    wxWindow* window = Canvas();
+    if (!window) {
+        window = m_panel;
+    }
+    if (window) {
+        scale = window->GetContentScaleFactor();
+        const int index = wxDisplay::GetFromWindow(window);
+        if (index != wxNOT_FOUND) {
+            const wxSize size = wxDisplay(index).GetPPI();
+            ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
+        }
+    }
+    if (!(ppi > 1.0)) {
+        const wxSize size = wxGetDisplayPPI();
+        ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
+    }
+    return navtools::PencilClickRadiusPx(ppi, scale);
+}
+
+void navtools_pi::CommitAreaSelection(bool circle, navtools::Vec2 point, navtools::RectD rect) {
+    const PlugIn_ViewPort* viewport = ViewportForInput();
+    if (!viewport && m_vp_valid) {
+        viewport = &m_viewport;
+    }
+    if (!viewport) {
+        RefreshCanvases();
+        return;
+    }
+    auto* view = const_cast<PlugIn_ViewPort*>(viewport);
+    navtools::PencilArea area;
+    if (circle) {
+        const double nm = navtools::PixelSpanToNm(ClickRadiusPx(), viewport->view_scale_ppm);
+        area = navtools::MakeGeoCircle(UnprojectPixel(view, point), nm);
+    } else {
+        auto at = [&](double x, double y) { return UnprojectPixel(view, {x, y}); };
+        area = navtools::MakeGeoQuad(at(rect.xmin, rect.ymin), at(rect.xmax, rect.ymin), at(rect.xmax, rect.ymax),
+                                     at(rect.xmin, rect.ymax));
+    }
+    auto tools = Snapshot();
+    if (!navtools::SavePencilMark(tools, area, static_cast<double>(std::time(nullptr)))) {
+        RefreshCanvases();
+        return;
+    }
+    ApplySession(tools);
+    SyncPencilPanel();
+    SaveConfig();
+    RefreshCanvases();
+}
+
+void navtools_pi::UpdatePencilHover(const wxMouseEvent& event) {
+    if (!m_panel_open) {
+        if (m_hover_on) {
+            m_hover_on = false;
+            m_hover_text.clear();
+            RefreshCanvases();
+        }
+        return;
+    }
+    const PlugIn_ViewPort* viewport = ViewportForEvent(event);
+    if (!viewport && m_vp_valid) {
+        viewport = &m_viewport;
+    }
+    if (!viewport) {
+        return;
+    }
+    const navtools::Vec2 mouse{static_cast<double>(event.GetX()), static_cast<double>(event.GetY())};
+    navtools::ViewFrame frame;
+    frame.bounds = {0, 0, static_cast<double>(viewport->pix_width), static_cast<double>(viewport->pix_height)};
+    frame.view_scale_ppm = viewport->view_scale_ppm;
+    frame.rotation_rad = viewport->rotation;
+    PlugIn_ViewPort copy = *viewport;
+    const navtools::PencilHit hit = navtools::HitTestPencilMarks(
+        m_pencil_marks, mouse, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
+    const bool moved = std::hypot(mouse.x - m_hover_px.x, mouse.y - m_hover_px.y) > 1.0;
+    if (hit.hit == m_hover_on && hit.text == m_hover_text && hit.id == m_hover_id && !(hit.hit && moved)) {
+        return;
+    }
+    m_hover_on = hit.hit;
+    m_hover_text = hit.hit ? hit.text : std::string();
+    m_hover_id = hit.id;
+    m_hover_px = mouse;
+    RefreshCanvases();
+}
+
+bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
+    if (m_area.phase == navtools::AreaPhase::Idle) {
+        return false;
+    }
+    ShowSelectCursor(true);
+    const navtools::Vec2 mouse{static_cast<double>(event.GetX()), static_cast<double>(event.GetY())};
+    if (event.GetWheelRotation() != 0) {
+        if (m_area.phase == navtools::AreaPhase::Down) {
+            m_area.phase = navtools::AreaPhase::Armed;
+            m_area.moved = false;
+            m_area_preview = false;
+            ReleaseAreaCapture();
+            RefreshCanvases();
+        }
+        return false;
+    }
+    if (event.LeftDown() || event.LeftDClick()) {
+        const navtools::AreaUpdate update =
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse);
+        m_area = update.gesture;
+        m_area_preview = false;
+        wxWindow* canvas = Canvas();
+        if (canvas && !canvas->HasCapture()) {
+            canvas->CaptureMouse();
+            m_area_captured = true;
+        }
+        return true;
+    }
+    if (m_area.phase == navtools::AreaPhase::Down && (event.Dragging() || event.LeftIsDown())) {
+        const navtools::AreaUpdate update =
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse);
+        m_area = update.gesture;
+        m_area_preview = update.preview;
+        if (update.preview) {
+            m_area_rect = update.preview_rect;
+        }
+        RefreshCanvases();
+        return true;
+    }
+    if (event.LeftUp() && m_area.phase == navtools::AreaPhase::Down) {
+        const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse);
+        m_area = update.gesture;
+        m_area_preview = false;
+        ReleaseAreaCapture();
+        ShowSelectCursor(false);
+        if (m_panel) {
+            m_panel->SetPencilArmed(false);
+        }
+        if (update.commit_circle || update.commit_quad) {
+            CommitAreaSelection(update.commit_circle, update.commit_point, update.commit_rect);
+        } else {
+            RefreshCanvases();
+        }
+        return true;
+    }
+    return false;
+}
+
+bool navtools_pi::KeyboardEventHook(wxKeyEvent& event) {
+    if (m_shutting_down || m_area.phase == navtools::AreaPhase::Idle) {
+        return false;
+    }
+    if (event.GetKeyCode() != WXK_ESCAPE || event.HasModifiers()) {
+        return false;
+    }
+    CancelAreaSelect();
+    return true;
+}
+
 navtools::PencilDraw navtools_pi::MakePencil(const PlugIn_ViewPort& viewport) const {
     navtools::ViewFrame frame;
     frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
     frame.view_scale_ppm = viewport.view_scale_ppm;
     frame.rotation_rad = viewport.rotation;
     PlugIn_ViewPort copy = viewport;
-    return navtools::ProjectPencilMarks(m_pencil_marks, frame, [&copy](navtools::LatLon point) {
+    navtools::PencilDraw draw = navtools::ProjectPencilMarks(m_pencil_marks, frame, [&copy](navtools::LatLon point) {
         return ProjectLatLon(&copy, point);
     });
+    if (m_hover_on && !m_hover_text.empty()) {
+        draw.labels.push_back(navtools::HoverLabelFor(m_hover_px, m_hover_text, frame));
+    }
+    return draw;
 }
 
 navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,

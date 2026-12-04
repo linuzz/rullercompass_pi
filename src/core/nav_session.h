@@ -130,10 +130,48 @@ bool ShowToolsCentered(ToolSession& tools, LatLon chart_center);
 // visibilidade de cada uma não muda.
 void HideToolsForClosedDialog(ToolSession& tools);
 
-// Grava a marcação viva. false se nem a EBL nem o VRM estão ligados e
-// colocados: a sessão não muda. O nome nasce "ERBL N". As ferramentas vivas
-// ficam onde estão, para a marcação seguinte.
-bool SavePencilMark(ToolSession& tools, double created_unix);
+// Grava o trecho da EBL e/ou do VRM vivos que cai na área. false se não há
+// ferramenta ligada e colocada, se a área não serve, ou se o recorte fica
+// vazio: a sessão não muda. O nome nasce "ERBL N". As ferramentas vivas ficam
+// onde estão, para a marcação seguinte.
+bool SavePencilMark(ToolSession& tools, const PencilArea& area, double created_unix);
+
+// Entrada rápida: o foco começa no raio, com o texto selecionado. Enter ou Tab
+// no raio aplica o valor e passa para a marcação verdadeira, também selecionada.
+// Enter na marcação aplica o valor. Tab na marcação não é consumido.
+enum class QuickField { Range, Bearing };
+
+struct QuickStep {
+    bool apply_range = false;
+    bool apply_bearing = false;
+    bool focus_range = false;
+    bool focus_bearing = false;
+    bool select_all = false;
+    bool consume_key = false;
+};
+
+inline QuickStep BeginQuickErbl() {
+    QuickStep step;
+    step.focus_range = true;
+    step.select_all = true;
+    return step;
+}
+
+inline QuickStep QuickErblKey(QuickField field, bool enter, bool tab) {
+    QuickStep step;
+    if (field == QuickField::Range && (enter || tab)) {
+        step.apply_range = true;
+        step.focus_bearing = true;
+        step.select_all = true;
+        step.consume_key = true;
+        return step;
+    }
+    if (field == QuickField::Bearing && enter && !tab) {
+        step.apply_bearing = true;
+        step.consume_key = true;
+    }
+    return step;
+}
 bool SetPencilVisible(ToolSession& tools, const std::string& id, bool visible);
 bool RenamePencilMark(ToolSession& tools, const std::string& id, const std::string& name);
 bool DeletePencilMark(ToolSession& tools, const std::string& id);
