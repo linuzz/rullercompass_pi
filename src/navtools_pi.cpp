@@ -1254,16 +1254,22 @@ double navtools_pi::ClickRadiusPx() const {
     }
     if (window) {
         scale = window->GetContentScaleFactor();
+        // O wxQt do OpenCPN Android não tem wxDisplay::GetPPI nem wxGetDisplayPPI.
+        // Sem PPI, PencilClickRadiusPx usa 96 DPI vezes a escala do conteúdo.
+#if wxCHECK_VERSION(3, 1, 2) && !defined(__OCPN__ANDROID__)
         const int index = wxDisplay::GetFromWindow(window);
         if (index != wxNOT_FOUND) {
             const wxSize size = wxDisplay(index).GetPPI();
             ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
         }
+#endif
     }
+#if wxCHECK_VERSION(3, 1, 2) && !defined(__OCPN__ANDROID__)
     if (!(ppi > 1.0)) {
         const wxSize size = wxGetDisplayPPI();
         ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
     }
+#endif
     return navtools::PencilClickRadiusPx(ppi, scale);
 }
 
