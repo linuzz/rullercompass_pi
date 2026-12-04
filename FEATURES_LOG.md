@@ -40,7 +40,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **EBL**, **VRM**, **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n) e [1.0.11, siglas](#v111-siglas).
 - Os textos da interface que nomeiam a régua levam **(EBL)** e os que nomeiam o compasso levam **(VRM)**, em inglês e em português. Ver [1.0.11, siglas](#v111-siglas).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
-- Gravar a marcação atual do ERBL na carta, em cinza claro, fixa em latitude e longitude, com o gerenciador lateral das marcações salvas. Ver [marcações gravadas](#lapis).
+- Gravar a marcação do ERBL na carta por seleção de área: retângulo no arraste, ou círculo de cerca de 2 cm no clique ou toque. O traço fica em cinza claro, fixo em latitude e longitude, com range e marcação só no hover, e o gerenciador lateral das marcações salvas. Ver [seleção de área](#lapis-area). Substitui o corte automático da [gravação anterior](#lapis).
+- Entrada rápida da ERBL: o botão **New ERBL** (**Nova ERBL**) liga a EBL e o VRM e leva o foco do **Radius (NM)** para a **True bearing (°)**. Ver [entrada rápida](#erbl-rapida).
 - Tarballs Linux do Plugin Manager, instaláveis por **Opções → Plugins → Importar plugin**: Ubuntu 24.04 (`ubuntu-x86_64` / `24.04` / `x86_64`) e Flatpak oficial (`flatpak-x86_64` / `25.08` / `x86_64`). Ver [Linux, fase 1](#linux-fase1).
 - Suporte ao Android em tablet e celular: desenho do overlay em OpenGL ES 2, painel que cabe na tela e aceita toque para **Centralizar ERBL aqui**, e tarball `android-arm64` / `16` / `arm64`. O desktop registrado acima não muda. Ver [Android, fase 2](#android-fase2).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
@@ -372,7 +373,9 @@ O nome do SVG da barra segue a versão, como na [1.0.10](#v110-erbl): `navtools_
 
 ### Marcações gravadas do ERBL (traço a lápis)
 
-**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`: este pedido não pediu bump, e o nome do SVG da barra continua o da [1.0.11](#v111-siglas). Não muda o desenho, o arraste, o snap, a trava, o CENT, o menu **Center ERBL here** nem os números da ferramenta viva.
+**Estado:** substituído pela [seleção de área](#lapis-area). O botão deixou de gravar na hora com o corte automático (segmentos de `1,05`× ou `1,25`× o raio, arcos de `15°`, loxodromia infinita e circunferência inteira). Os rótulos fixos na carta também deixaram de valer. O gerenciador, a cor, a persistência e o sumiço com o diálogo continuam, como a seção nova descreve. Registros antigos, sem área, ainda são desenhados com a geometria desta seção, para não sumirem.
+
+Não mudou a versão do plugin, que continua `1.0.11`: este pedido não pediu bump, e o nome do SVG da barra continua o da [1.0.11](#v111-siglas). Não muda o desenho, o arraste, o snap, a trava, o CENT, o menu **Center ERBL here** nem os números da ferramenta viva.
 
 **Pedido:** gravar na carta a marcação atual do ERBL (ou da EBL, ou do VRM), no jeito de um traço a lápis, e gerir essas marcações numa seção que se abre para o lado no próprio painel **Ferramentas náuticas**.
 
@@ -398,6 +401,48 @@ Gerenciador, no próprio `NavToolsPanel`, aberto para o lado por **Show markings
 - A lista mostra nome ou observação, marcação, raio e horário em UTC (`YYYY-MM-DD HH:MM UTC`), com ponto decimal.
 - Cada marcação pode ser mostrada ou ocultada sozinha, ter o nome editado, e ser apagada. **Delete all** (**Apagar todas**) esvazia a lista. O contador dos nomes `ERBL N` não recomeça do 1.
 - **Center chart** (**Centralizar carta**) leva a carta à marcação, pela `CanvasJumpToPosition` (ou `JumpToPosition`), mantendo a escala atual. O ponto é o centro do VRM, a âncora quando só há EBL, ou o meio entre o centro e o pé quando os dois estão separados.
+
+<a id="lapis-area"></a>
+
+### Seleção de área para gravar a marcação
+
+**Estado:** em vigor. Substitui o corte automático e os rótulos fixos das [marcações gravadas](#lapis). Não muda a versão do plugin, que continua `1.0.11`, nem o desenho da ferramenta viva, o arraste, o snap, a trava, o CENT, o menu **Center ERBL here** nem os números. O gerenciador lateral, a cor de lápis, a chave `PencilMarks` e o sumiço ao fechar o diálogo continuam o que a seção anterior descrevia, com o que esta seção muda.
+
+**Pedido:** em vez de gravar na hora com o recorte automático, o botão **Save marking** (**Gravar marcação**) arma um modo de seleção na carta. O usuário escolhe a área, e a marcação guardada é só o trecho da EBL e/ou do VRM vivos que cai dentro dela.
+
+Modo de seleção:
+
+- O botão fica armado (rótulo **Cancel selection** / **Cancelar seleção**, fundo destacado). O cursor sobre a carta passa a ser uma mira. Clicar de novo no botão, ou pressionar `Esc`, cancela e não grava.
+- Com o modo armado, o arraste na carta desenha o retângulo de seleção, em DC, OpenGL de mesa e OpenGL ES 2, em vez de mover a carta ou a EBL/VRM viva.
+- Ao soltar, se o ponteiro passou de um limiar pequeno (8 pixels), a área é o retângulo. Os quatro cantos são guardados em latitude e longitude.
+- Se o usuário só clica (mouse) ou só toca (tela), sem passar do limiar, a área é um círculo centrado nesse ponto. O raio é cerca de 2 cm na tela: os pixels saem do PPI real do display (`wxDisplay::GetPPI` ou `wxGetDisplayPPI`, com a escala do conteúdo). Se o PPI não serve, o fallback é 96 DPI vezes a escala. Esse raio vira milhas náuticas na escala da carta no instante do clique, e o centro fica em latitude e longitude.
+- A marcação guarda a área e os dados da EBL/VRM. No pan e no zoom o recorte continua o mesmo trecho geográfico.
+- Se a área não corta a EBL nem o VRM, ou se não há ferramenta ligada e colocada, não entra marcação vazia. O modo termina do mesmo jeito, e dá para armar de novo.
+- Depois de gravar, o modo acaba. A EBL e o VRM vivos ficam onde estão, para a marcação seguinte.
+
+Visual, no estilo lápis:
+
+- A cor continua o cinza claro de Dia, Crepúsculo e Noite. A marcação não é arrastável, não segue o **CENT** e fica nas coordenadas da gravação.
+- O recorte é o que estava dentro da área: o lado da marcação verdadeira contínuo e o recíproco tracejado, se a EBL cruzar a área, e o arco ou os arcos do círculo VRM que caíram dentro. Juntas, separadas, só EBL ou só VRM, conforme o que a área realmente cortou.
+- Não há rótulo fixo na marcação. Ao passar o ponteiro sobre o traço cinza (linha ou círculo), aparece o range (por exemplo `2.5 NM`) e/ou a marcação (por exemplo `045.0° / 225.0°`), com ponto decimal, do que aquela marcação guardou.
+
+Gerenciador e persistência, como na seção anterior:
+
+- A lista lateral continua: mostrar e ocultar uma, centralizar a carta, editar o nome, apagar uma, **Delete all** (**Apagar todas**). Fechar o diálogo, ou soltar o botão ERBL da barra, esconde as marcações gravadas junto com a ferramenta viva. A visibilidade de cada uma não se perde.
+- A chave continua `PencilMarks`. O formato novo é `v2` e leva a área (quadrilátero ou círculo). Um registro `v1`, ou uma linha sem área, abre como marcação antiga e é desenhado com a geometria de quando foi gravado. Linha incompleta ou desconhecida não derruba a lista.
+
+<a id="erbl-rapida"></a>
+
+### Entrada rápida de Range e Bearing
+
+**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`. Não muda o rótulo **Radius (NM)** / **Raio (NM)** nem **True bearing (°)** / **Marcação verdadeira (°)**, nem a regra de ponto e vírgula da [1.0.5](#v105-decimais) e da [1.0.6](#v106-virgula).
+
+**Pedido:** um fluxo curto para digitar o range e em seguida a marcação verdadeira da ERBL.
+
+- O botão **New ERBL** (**Nova ERBL**) fica no painel. Ao clicar, a EBL e o VRM ficam ligados, se ainda não estavam, e o foco vai para o campo **Radius (NM)**, com o conteúdo inteiro selecionado, pronto para digitar por cima do valor anterior.
+- `Enter` ou `Tab` nesse campo aplica o número (`.` e `,` continuam o mesmo separador) e passa o foco para **True bearing (°)**, também com o conteúdo selecionado.
+- `Enter` na marcação verdadeira aplica o valor e a carta atualiza na hora.
+- `Enter` e `Tab` são tratados no `wxEVT_CHAR_HOOK` do campo, para o diálogo não engolir a tecla no Windows (MSW), no Linux (GTK) nem no Android (`wxQt`).
 
 <a id="linux-fase1"></a>
 

@@ -613,7 +613,21 @@ PencilMark* FindPencil(ToolSession& tools, const std::string& id) {
 
 }  // namespace
 
-bool SavePencilMark(ToolSession& tools, double created_unix) {
+bool SavePencilMark(ToolSession& tools, const PencilArea& area, double created_unix) {
+    if (area.kind == PencilAreaKind::Legacy) {
+        return false;
+    }
+    if (area.kind == PencilAreaKind::Circle &&
+        (!(area.circle_radius_nm > 1e-6) || !std::isfinite(area.circle_center.lat) || !std::isfinite(area.circle_center.lon))) {
+        return false;
+    }
+    if (area.kind == PencilAreaKind::Quad) {
+        for (const LatLon& corner : area.corner) {
+            if (!std::isfinite(corner.lat) || !std::isfinite(corner.lon)) {
+                return false;
+            }
+        }
+    }
     const bool ebl = tools.ruler_enabled && tools.ruler_placed && std::isfinite(tools.ruler_anchor.lat) &&
                      std::isfinite(tools.ruler_anchor.lon);
     const bool vrm = tools.compass_enabled && tools.compass_placed && std::isfinite(tools.compass_center.lat) &&
@@ -625,14 +639,13 @@ bool SavePencilMark(ToolSession& tools, double created_unix) {
         tools.pencil_seq = 1;
     }
     PencilMark mark;
-    mark.id = std::to_string(tools.pencil_seq++);
-    mark.name = "ERBL " + mark.id;
     mark.visible = true;
     mark.created_unix = std::isfinite(created_unix) ? created_unix : 0.0;
     mark.bearing_deg = NormalizeBearing(tools.ruler_bearing_deg);
     mark.radius_nm = tools.compass_radius_nm;
     mark.ebl_anchor = tools.ruler_anchor;
     mark.vrm_center = tools.compass_center;
+    mark.area = area;
     if (ebl && vrm) {
         const bool same_center = tools.keep_together ||
                                  GeodesicDistanceNm(tools.ruler_anchor, tools.compass_center) <= kPencilSameCenterNm;
@@ -651,6 +664,23 @@ bool SavePencilMark(ToolSession& tools, double created_unix) {
         mark.radius_nm = 0.0;
         mark.vrm_center = tools.ruler_anchor;
     }
+    const PencilGeometry geometry = DescribePencil(mark);
+    const bool line = geometry.has_forward || geometry.has_back || geometry.infinite_line;
+    const bool ring = geometry.full_circle || !geometry.arcs.empty();
+    if (!line && !ring) {
+        return false;
+    }
+    if (line && !ring) {
+        mark.kind = PencilKind::EblOnly;
+        mark.radius_nm = 0.0;
+        mark.vrm_center = mark.ebl_anchor;
+    } else if (ring && !line) {
+        mark.kind = PencilKind::VrmOnly;
+        mark.bearing_deg = 0.0;
+        mark.ebl_anchor = mark.vrm_center;
+    }
+    mark.id = std::to_string(tools.pencil_seq++);
+    mark.name = "ERBL " + mark.id;
     tools.pencil_marks.push_back(std::move(mark));
     return true;
 }

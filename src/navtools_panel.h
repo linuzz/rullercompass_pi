@@ -47,6 +47,8 @@ public:
     virtual void OnShipCentreMode(bool centred) = 0;
     virtual void OnPanelClosed() = 0;
     virtual void OnSavePencilMark() = 0;
+    virtual void OnCancelPencilSelect() = 0;
+    virtual void OnQuickErbl() = 0;
     virtual void OnPencilVisible(const std::string& id, bool visible) = 0;
     virtual void OnPencilCenterChart(const std::string& id) = 0;
     virtual void OnPencilRename(const std::string& id, const std::string& name) = 0;
@@ -69,6 +71,7 @@ public:
     void SetShipCentreMode(bool centred);
     void RestyleShipCentreButtons();
     void SetPencilMarks(const std::vector<PencilListEntry>& entries);
+    void SetPencilArmed(bool armed);
     void SetCenterTouchArmed(bool armed);
     void KeepInsideWorkArea();
 
@@ -88,6 +91,7 @@ private:
     void PublishBearing();
     void PublishRadius();
     void OnSaveMark(wxCommandEvent& event);
+    void OnQuickErbl(wxCommandEvent& event);
     void OnToggleMarks(wxCommandEvent& event);
     void OnPencilShow(wxCommandEvent& event);
     void OnPencilCenter(wxCommandEvent& event);
@@ -118,6 +122,7 @@ private:
     wxButton* m_ruler_center = nullptr;
     wxButton* m_compass_center = nullptr;
     wxButton* m_save_mark = nullptr;
+    wxButton* m_quick = nullptr;
     wxButton* m_toggle_marks = nullptr;
     wxButton* m_center_here = nullptr;
     wxWindow* m_controls_host = nullptr;
@@ -129,6 +134,7 @@ private:
     wxStaticText* m_marks_empty = nullptr;
     wxButton* m_delete_all = nullptr;
     bool m_marks_open = false;
+    bool m_pencil_armed = false;
     bool m_center_touch_armed = false;
     int m_pencil_generation = 0;
     std::vector<PencilListEntry> m_pencil_entries;

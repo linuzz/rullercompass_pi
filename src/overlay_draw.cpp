@@ -760,4 +760,76 @@ void DrawPencilGL(const PencilDraw& draw, ChartScheme scheme, const wxFont& font
 #endif
 }
 
+namespace {
+
+wxColour SelectionInk(ChartScheme scheme) {
+    switch (scheme) {
+        case ChartScheme::Night:
+            return wxColour(176, 214, 240);
+        case ChartScheme::Dusk:
+            return wxColour(198, 220, 236);
+        case ChartScheme::Day:
+        default:
+            return wxColour(16, 98, 186);
+    }
+}
+
+wxColour SelectionHalo(ChartScheme scheme) {
+    return scheme == ChartScheme::Day ? wxColour(255, 255, 255) : wxColour(0, 0, 0);
+}
+
+bool SelectionVisible(RectD rect) { return rect.Width() > 0.5 && rect.Height() > 0.5; }
+
+}  // namespace
+
+void DrawSelectionBoxDC(wxDC& dc, RectD rect, ChartScheme scheme) {
+    if (!SelectionVisible(rect)) {
+        return;
+    }
+    const wxPoint corner(static_cast<int>(std::lround(rect.xmin)), static_cast<int>(std::lround(rect.ymin)));
+    const wxSize size(std::max(1, static_cast<int>(std::lround(rect.Width()))),
+                      std::max(1, static_cast<int>(std::lround(rect.Height()))));
+    dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    dc.SetPen(wxPen(SelectionHalo(scheme), 3));
+    dc.DrawRectangle(corner, size);
+    dc.SetPen(wxPen(SelectionInk(scheme), 1));
+    dc.DrawRectangle(corner, size);
+}
+
+void DrawSelectionBoxGL(RectD rect, ChartScheme scheme, int width, int height) {
+    if (!SelectionVisible(rect) || width <= 0 || height <= 0) {
+        return;
+    }
+    const Vec2 a{rect.xmin, rect.ymin};
+    const Vec2 b{rect.xmax, rect.ymin};
+    const Vec2 c{rect.xmax, rect.ymax};
+    const Vec2 d{rect.xmin, rect.ymax};
+    const wxColour halo = SelectionHalo(scheme);
+    const wxColour ink = SelectionInk(scheme);
+#if defined(NAVTOOLS_GLES2)
+    GlesRestore restore(width, height);
+    if (!restore.ready()) {
+        return;
+    }
+    DrawGlesStroke(a, b, halo, 3.f);
+    DrawGlesStroke(b, c, halo, 3.f);
+    DrawGlesStroke(c, d, halo, 3.f);
+    DrawGlesStroke(d, a, halo, 3.f);
+    DrawGlesStroke(a, b, ink, 1.4f);
+    DrawGlesStroke(b, c, ink, 1.4f);
+    DrawGlesStroke(c, d, ink, 1.4f);
+    DrawGlesStroke(d, a, ink, 1.4f);
+#else
+    GlRestore restore(width, height);
+    GlSegment(a, b, halo, 3.f);
+    GlSegment(b, c, halo, 3.f);
+    GlSegment(c, d, halo, 3.f);
+    GlSegment(d, a, halo, 3.f);
+    GlSegment(a, b, ink, 1.4f);
+    GlSegment(b, c, ink, 1.4f);
+    GlSegment(c, d, ink, 1.4f);
+    GlSegment(d, a, ink, 1.4f);
+#endif
+}
+
 }  // namespace navtools

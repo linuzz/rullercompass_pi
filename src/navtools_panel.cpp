@@ -353,6 +353,7 @@ public:
         SetInitialSize(wxSize(110, -1));
         SetMinSize(wxSize(110, -1));
 
+        m_text->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) { OnCharHook(event); });
         m_text->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) { OnKeyDown(event); });
         m_text->Bind(wxEVT_CHAR, [this](wxKeyEvent& event) { OnChar(event); });
         m_text->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { OnText(); });
@@ -377,6 +378,18 @@ public:
     void SetValue(double value) { ShowValue(value, navtools::kDisplayedDecimalSeparator, false); }
 
     void SetOnChange(std::function<void()> callback) { m_on_change = std::move(callback); }
+
+    // true consome a tecla. Tab e Enter passam por CHAR_HOOK antes de o
+    // diálogo navegar, no MSW, no GTK e no wxQt.
+    void SetOnNavigate(std::function<bool(bool tab)> callback) { m_on_navigate = std::move(callback); }
+
+    void FocusSelectAll() {
+        if (!m_text) {
+            return;
+        }
+        m_text->SetFocus();
+        m_text->SelectAll();
+    }
 
     void AssignTip(const wxString& tip) {
         wxWindow::SetToolTip(tip);
@@ -483,6 +496,34 @@ private:
         OnText();
     }
 
+    bool EnterKey(int code) const { return code == WXK_RETURN || code == WXK_NUMPAD_ENTER; }
+
+    bool PlainTab(const wxKeyEvent& event) const {
+        return event.GetKeyCode() == WXK_TAB && !event.HasModifiers();
+    }
+
+    // Aplica o texto e, se o painel consumir a tecla, não deixa o diálogo
+    // mover o foco por conta própria.
+    bool DispatchNav(bool tab) {
+        Commit();
+        return m_on_navigate && m_on_navigate(tab);
+    }
+
+    void OnCharHook(wxKeyEvent& event) {
+        const bool enter = EnterKey(event.GetKeyCode());
+        const bool tab = PlainTab(event);
+        if (enter || tab) {
+            m_nav_from_hook = true;
+            if (DispatchNav(tab)) {
+                return;
+            }
+            m_nav_from_hook = false;
+        } else {
+            m_nav_from_hook = false;
+        }
+        event.Skip();
+    }
+
     void OnKeyDown(wxKeyEvent& event) {
         const int modifiers = event.GetModifiers();
         const int code = event.GetKeyCode();
@@ -502,8 +543,11 @@ private:
             Step(-1);
             return;
         }
-        if (code == WXK_RETURN || code == WXK_NUMPAD_ENTER) {
-            Commit();
+        if (EnterKey(code)) {
+            if (!m_nav_from_hook) {
+                DispatchNav(false);
+            }
+            m_nav_from_hook = false;
             return;
         }
         event.Skip();
@@ -574,6 +618,8 @@ private:
     wxTextCtrl* m_text = nullptr;
     wxSpinButton* m_spin = nullptr;
     std::function<void()> m_on_change;
+    std::function<bool(bool tab)> m_on_navigate;
+    bool m_nav_from_hook = false;
 };
 
 NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state)
@@ -700,9 +746,16 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
     sizer->Add(m_radius_readout, 0, wxTOP, 2);
 
+    m_quick = new wxButton(body, wxID_ANY, _("New ERBL"));
+    m_quick->SetToolTip(_(
+        "Turns on the EBL and the VRM and selects Radius (NM), ready to type, then moves to True bearing (°)."));
+    sizer->Add(m_quick, 0, wxTOP, 8);
+
     auto* mark_row = new wxBoxSizer(wxHORIZONTAL);
     m_save_mark = new wxButton(body, wxID_ANY, _("Save marking"));
-    m_save_mark->SetToolTip(_("Saves the current ERBL on the chart in pencil gray and leaves the live tools free."));
+    m_save_mark->SetToolTip(_(
+        "Arms a selection on the chart. Drag a rectangle, or click for a circle about 2 cm across. The part of the "
+        "live ERBL inside the area is saved in pencil gray."));
     m_toggle_marks = new wxButton(body, wxID_ANY, _("Show markings"));
     m_toggle_marks->SetToolTip(_("Saved markings"));
     mark_row->Add(m_save_mark, 0, wxRIGHT, 6);
@@ -761,6 +814,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_ruler_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnRulerCenter, this);
     m_compass_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCompassCenter, this);
     m_save_mark->Bind(wxEVT_BUTTON, &NavToolsPanel::OnSaveMark, this);
+    m_quick->Bind(wxEVT_BUTTON, &NavToolsPanel::OnQuickErbl, this);
     m_toggle_marks->Bind(wxEVT_BUTTON, &NavToolsPanel::OnToggleMarks, this);
     if (m_center_here) {
         m_center_here->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCenterHere, this);
@@ -768,7 +822,25 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_delete_all->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDeleteAll, this);
     m_bearing->SetOnChange([this] { PublishBearing(); });
     m_radius->SetOnChange([this] { PublishRadius(); });
+    m_radius->SetOnNavigate([this](bool) {
+        CallAfter([this] {
+            if (m_bearing) {
+                m_bearing->FocusSelectAll();
+            }
+        });
+        return true;
+    });
+    m_bearing->SetOnNavigate([](bool tab) { return !tab; });
     Bind(wxEVT_CLOSE_WINDOW, &NavToolsPanel::OnClose, this);
+    Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+        if (m_pencil_armed && event.GetKeyCode() == WXK_ESCAPE && !event.HasModifiers()) {
+            if (m_host) {
+                m_host->OnCancelPencilSelect();
+            }
+            return;
+        }
+        event.Skip();
+    });
     UpdateReadouts();
     SetShipCentreMode(false);
     RestyleShipCentreButtons();
@@ -955,6 +1027,50 @@ void NavToolsPanel::OnCompassCenter(wxCommandEvent&) {
 void NavToolsPanel::OnSaveMark(wxCommandEvent&) {
     if (m_host) {
         m_host->OnSavePencilMark();
+    }
+}
+
+void NavToolsPanel::OnQuickErbl(wxCommandEvent&) {
+    if (!m_host) {
+        return;
+    }
+    m_updating = true;
+    if (m_ruler) {
+        m_ruler->SetValue(true);
+    }
+    if (m_compass) {
+        m_compass->SetValue(true);
+    }
+    m_updating = false;
+    m_host->OnQuickErbl();
+    CallAfter([this] {
+        if (m_radius) {
+            m_radius->FocusSelectAll();
+        }
+    });
+}
+
+void NavToolsPanel::SetPencilArmed(bool armed) {
+    m_pencil_armed = armed;
+    if (!m_save_mark) {
+        return;
+    }
+    m_save_mark->SetLabel(armed ? _("Cancel selection") : _("Save marking"));
+    if (armed) {
+        m_save_mark->SetToolTip(_(
+            "Drag a rectangle, or click for a circle about 2 cm across. Click again or press Esc to cancel."));
+        m_save_mark->SetBackgroundColour(wxColour(20, 92, 168));
+        m_save_mark->SetForegroundColour(*wxWHITE);
+    } else {
+        m_save_mark->SetToolTip(_(
+            "Arms a selection on the chart. Drag a rectangle, or click for a circle about 2 cm across. The part of "
+            "the live ERBL inside the area is saved in pencil gray."));
+        m_save_mark->SetBackgroundColour(wxNullColour);
+        m_save_mark->SetForegroundColour(wxNullColour);
+    }
+    m_save_mark->InvalidateBestSize();
+    if (GetSizer()) {
+        Layout();
     }
 }
 

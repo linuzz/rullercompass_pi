@@ -208,12 +208,7 @@ void TestVrmAndEblOnly() {
         }
     }
     EXPECT(near_radius);
-    bool miles = false;
-    for (const PencilDrawLabel& label : ring.labels) {
-        miles = miles || label.text.find("NM") != std::string::npos;
-        EXPECT(label.text.find("°") == std::string::npos);
-    }
-    EXPECT(miles);
+    EXPECT(ring.labels.empty());
 
     PencilMark ebl;
     ebl.kind = PencilKind::EblOnly;
@@ -262,20 +257,7 @@ void TestDashedReciprocalAndLabels() {
         const Vec2 next = draw.dashed[1].points.front();
         EXPECT_NEAR(std::hypot(next.x - end.x, next.y - end.y), kPencilGapPx, 1.5);
     }
-    bool saw_degrees = false;
-    bool saw_miles = false;
-    for (const PencilDrawLabel& label : draw.labels) {
-        EXPECT(label.text.find(',') == std::string::npos);
-        if (label.text.find("°") != std::string::npos) {
-            saw_degrees = true;
-            EXPECT(label.text.find('.') != std::string::npos);
-        }
-        if (label.text.find("NM") != std::string::npos) {
-            saw_miles = true;
-        }
-    }
-    EXPECT(saw_degrees);
-    EXPECT(saw_miles);
+    EXPECT(draw.labels.empty());
 
     PencilMark ebl;
     ebl.visible = true;
@@ -305,20 +287,15 @@ void TestDashedReciprocalAndLabels() {
     EXPECT(solid_far.y < anchor.y - 20.0);
     EXPECT(std::fabs(solid_far.x - anchor.x) < 2.0);
     EXPECT(dashed_far.y > anchor.y + 20.0);
-    bool degree = false;
-    bool miles = false;
-    for (const PencilDrawLabel& label : ray.labels) {
-        degree = degree || label.text.find("°") != std::string::npos;
-        miles = miles || label.text.find("NM") != std::string::npos;
-    }
-    EXPECT(degree);
-    EXPECT(!miles);
+    EXPECT(ray.labels.empty());
 }
+
+PencilArea WideAround(LatLon point) { return MakeGeoBox(point.lat - 5.0, point.lat + 5.0, point.lon - 5.0, point.lon + 5.0); }
 
 void TestCapturePersistenceAndHide() {
     ToolSession tools = LiveErbl({-15.0, 8.0}, 233.5, 2.5, true);
     const LatLon anchor = tools.ruler_anchor;
-    EXPECT(SavePencilMark(tools, 1700000000.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.compass_center), 1700000000.0));
     EXPECT(tools.pencil_marks.size() == 1);
     EXPECT(tools.pencil_marks[0].kind == PencilKind::Coupled);
     EXPECT(tools.pencil_marks[0].name == "ERBL 1");
@@ -332,28 +309,31 @@ void TestCapturePersistenceAndHide() {
 
     tools.keep_together = false;
     tools.compass_center = RhumbDestination(anchor, 90.0, 1.0);
-    EXPECT(SavePencilMark(tools, 1700000060.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.compass_center), 1700000060.0));
     EXPECT(tools.pencil_marks[1].kind == PencilKind::Separated);
     EXPECT(tools.pencil_marks[1].id == "2");
 
     tools.compass_center = RhumbDestination(anchor, 90.0, 0.004);
-    EXPECT(SavePencilMark(tools, 1700000120.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.compass_center), 1700000120.0));
     EXPECT(tools.pencil_marks[2].kind == PencilKind::Coupled);
 
     tools.ruler_enabled = false;
-    EXPECT(SavePencilMark(tools, 1700000200.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.compass_center), 1700000200.0));
     EXPECT(tools.pencil_marks.back().kind == PencilKind::VrmOnly);
     EXPECT(DescribePencil(tools.pencil_marks.back()).full_circle);
 
     tools.ruler_enabled = true;
     tools.compass_enabled = false;
-    EXPECT(SavePencilMark(tools, 1700000300.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.ruler_anchor), 1700000300.0));
     EXPECT(tools.pencil_marks.back().kind == PencilKind::EblOnly);
-    EXPECT(DescribePencil(tools.pencil_marks.back()).infinite_line);
+    const PencilGeometry clipped_line = DescribePencil(tools.pencil_marks.back());
+    EXPECT(!clipped_line.infinite_line);
+    EXPECT(clipped_line.has_forward);
+    EXPECT(clipped_line.has_back);
     EXPECT_NEAR(tools.pencil_marks.back().radius_nm, 0.0, 1e-12);
 
     tools.ruler_enabled = false;
-    EXPECT(!SavePencilMark(tools, 1.0));
+    EXPECT(!SavePencilMark(tools, WideAround(tools.ruler_anchor), 1.0));
     tools.ruler_enabled = true;
     tools.compass_enabled = true;
     tools.keep_together = true;
@@ -404,12 +384,12 @@ void TestCapturePersistenceAndHide() {
     tools.ruler_placed = true;
     tools.compass_enabled = true;
     tools.compass_placed = true;
-    EXPECT(SavePencilMark(tools, 10.0));
+    EXPECT(SavePencilMark(tools, WideAround(tools.compass_center), 10.0));
     EXPECT(tools.pencil_marks[0].id != "1");
 
     ToolSession round = LiveErbl({12.25, -45.5}, 12.0, 1.25, false);
     round.compass_center = {12.5, -45.0};
-    EXPECT(SavePencilMark(round, 1800000000.0));
+    EXPECT(SavePencilMark(round, WideAround(round.compass_center), 1800000000.0));
     round.pencil_marks[0].name = "linha\ncom\ttab\\e,virgula";
     round.pencil_marks[0].visible = false;
     const ConfigValues exported = ExportPluginSettings(round);
@@ -475,6 +455,272 @@ void TestCapturePersistenceAndHide() {
     EXPECT(NearPoint(PencilFocus(frozen), frozen.vrm_center));
 }
 
+PencilMark MarkAt(PencilKind kind, LatLon anchor, LatLon center, double bearing, double radius, const PencilArea& area) {
+    PencilMark mark;
+    mark.visible = true;
+    mark.kind = kind;
+    mark.ebl_anchor = anchor;
+    mark.vrm_center = center;
+    mark.bearing_deg = bearing;
+    mark.radius_nm = radius;
+    mark.area = area;
+    mark.id = "9";
+    return mark;
+}
+
+void TestAreaClip() {
+    const PencilArea east = MakeGeoBox(-1.0, 1.0, 1.0, 2.0);
+    PencilMark forward = MarkAt(PencilKind::EblOnly, {0.0, 0.0}, {0.0, 0.0}, 90.0, 0.0, east);
+    const PencilGeometry going = DescribePencil(forward);
+    EXPECT(going.has_forward);
+    EXPECT(!going.has_back);
+    EXPECT(!going.infinite_line);
+    EXPECT_NEAR(GeodesicDistanceNm(going.foot, going.forward_end), 60.0, 0.2);
+    EXPECT(going.bearing_label.find("090.0") != std::string::npos);
+    EXPECT(going.bearing_label.find(',') == std::string::npos);
+
+    const PencilArea west = MakeGeoBox(-1.0, 1.0, -2.0, -1.0);
+    const PencilGeometry back = DescribePencil(MarkAt(PencilKind::EblOnly, {0.0, 0.0}, {0.0, 0.0}, 90.0, 0.0, west));
+    EXPECT(!back.has_forward);
+    EXPECT(back.has_back);
+    EXPECT_NEAR(GeodesicDistanceNm(back.foot, back.back_end), 60.0, 0.2);
+    MercatorView view;
+    view.center = {0.0, -1.5};
+    view.width = 800;
+    view.height = 600;
+    view.view_scale_ppm = 0.05;
+    PencilMark dashed = MarkAt(PencilKind::EblOnly, {0.0, 0.0}, {0.0, 0.0}, 90.0, 0.0, west);
+    dashed.visible = true;
+    const PencilDraw dashed_draw =
+        ProjectPencilMarks({dashed}, view.Frame(), [&](LatLon point) { return view.Project(point); });
+    EXPECT(dashed_draw.solid.empty());
+    EXPECT(!dashed_draw.dashed.empty());
+    EXPECT(dashed_draw.labels.empty());
+
+    const PencilArea both = MakeGeoBox(-1.0, 1.0, -1.0, 1.0);
+    const PencilGeometry through = DescribePencil(MarkAt(PencilKind::EblOnly, {0.0, 0.0}, {0.0, 0.0}, 90.0, 0.0, both));
+    EXPECT(through.has_forward);
+    EXPECT(through.has_back);
+    EXPECT(NearPoint(through.foot, {0.0, 0.0}, 1e-4));
+
+    PencilMark vrm = MarkAt(PencilKind::VrmOnly, {0.0, 0.0}, {0.0, 0.0}, 0.0, 30.0, MakeGeoBox(-0.1, 0.1, -1.0, 1.0));
+    const PencilGeometry arcs = DescribePencil(vrm);
+    EXPECT(!arcs.full_circle);
+    EXPECT(arcs.arcs.size() == 2);
+    EXPECT(!arcs.has_forward);
+    EXPECT(arcs.radius_label == "30 NM");
+
+    const PencilGeometry east_arc =
+        DescribePencil(MarkAt(PencilKind::VrmOnly, {0.0, 0.0}, {0.0, 0.0}, 0.0, 30.0, MakeGeoBox(-1.0, 1.0, 0.2, 1.0)));
+    EXPECT(east_arc.arcs.size() == 1);
+    EXPECT(!east_arc.full_circle);
+
+    const PencilGeometry whole =
+        DescribePencil(MarkAt(PencilKind::VrmOnly, {0.0, 0.0}, {0.0, 0.0}, 0.0, 10.0, MakeGeoBox(-1.0, 1.0, -1.0, 1.0)));
+    EXPECT(whole.full_circle);
+    EXPECT(whole.arcs.empty());
+
+    ToolSession outside = LiveErbl({0.0, 0.0}, 90.0, 10.0, true);
+    const int seq = outside.pencil_seq;
+    EXPECT(!SavePencilMark(outside, MakeGeoBox(5.0, 6.0, 5.0, 6.0), 10.0));
+    EXPECT(outside.pencil_marks.empty());
+    EXPECT(outside.pencil_seq == seq);
+
+    ToolSession coupled = LiveErbl({0.0, 0.0}, 90.0, 10.0, true);
+    EXPECT(SavePencilMark(coupled, MakeGeoBox(-1.0, 1.0, -1.0, 1.0), 20.0));
+    EXPECT(coupled.pencil_marks[0].kind == PencilKind::Coupled);
+    const PencilGeometry together = DescribePencil(coupled.pencil_marks[0]);
+    EXPECT(together.has_forward);
+    EXPECT(together.has_back);
+    EXPECT(together.full_circle || !together.arcs.empty());
+
+    ToolSession apart = LiveErbl({0.0, 0.0}, 90.0, 10.0, false);
+    apart.ruler_anchor = {1.0, 0.0};
+    EXPECT(SavePencilMark(apart, MakeGeoBox(-0.3, 0.3, -0.5, 0.5), 21.0));
+    EXPECT(apart.pencil_marks.back().kind == PencilKind::VrmOnly);
+    EXPECT(SavePencilMark(apart, MakeGeoBox(0.7, 1.3, -0.5, 0.5), 22.0));
+    EXPECT(apart.pencil_marks.back().kind == PencilKind::EblOnly);
+    EXPECT(SavePencilMark(apart, MakeGeoBox(-0.2, 1.3, -0.5, 0.5), 23.0));
+    EXPECT(apart.pencil_marks.back().kind == PencilKind::Separated);
+
+    ToolSession only_line = LiveErbl({0.0, 0.0}, 45.0, 4.0, true);
+    only_line.compass_enabled = false;
+    EXPECT(SavePencilMark(only_line, MakeGeoBox(-0.5, 0.5, -0.5, 0.5), 24.0));
+    EXPECT(only_line.pencil_marks.back().kind == PencilKind::EblOnly);
+    ToolSession only_ring = LiveErbl({0.0, 0.0}, 45.0, 4.0, true);
+    only_ring.ruler_enabled = false;
+    EXPECT(SavePencilMark(only_ring, MakeGeoCircle({0.0, 0.0}, 8.0), 25.0));
+    EXPECT(only_ring.pencil_marks.back().kind == PencilKind::VrmOnly);
+    EXPECT(DescribePencil(only_ring.pencil_marks.back()).full_circle);
+}
+
+void TestCircleClipHoverAndLegacy() {
+    PencilMark line = MarkAt(PencilKind::EblOnly, {0.0, 0.0}, {0.0, 0.0}, 90.0, 0.0, MakeGeoCircle({0.0, 0.0}, 10.0));
+    const PencilGeometry chord = DescribePencil(line);
+    EXPECT(chord.has_forward);
+    EXPECT(chord.has_back);
+    EXPECT_NEAR(GeodesicDistanceNm(chord.foot, chord.forward_end), 10.0, 0.05);
+    EXPECT_NEAR(GeodesicDistanceNm(chord.foot, chord.back_end), 10.0, 0.05);
+
+    const PencilGeometry bite = DescribePencil(
+        MarkAt(PencilKind::VrmOnly, {0.0, 0.0}, {0.0, 0.0}, 0.0, 10.0, MakeGeoCircle(RhumbDestination({0.0, 0.0}, 90.0, 10.0), 4.0)));
+    EXPECT(!bite.full_circle);
+    EXPECT(bite.arcs.size() == 1);
+    EXPECT(!bite.arcs[0].samples.empty());
+    const LatLon mid = bite.arcs[0].samples[bite.arcs[0].samples.size() / 2];
+    EXPECT_NEAR(GeodesicDistanceNm({0.0, 0.0}, mid), 10.0, 0.05);
+    EXPECT(GeodesicDistanceNm(RhumbDestination({0.0, 0.0}, 90.0, 10.0), mid) < 4.0);
+
+    ToolSession miss = LiveErbl({0.0, 0.0}, 90.0, 10.0, true);
+    EXPECT(!SavePencilMark(miss, MakeGeoCircle({10.0, 10.0}, 1.0), 3.0));
+    EXPECT(miss.pencil_marks.empty());
+    EXPECT(!SavePencilMark(miss, MakeGeoCircle({0.0, 0.0}, 0.0), 3.0));
+
+    PencilMark both = MarkAt(PencilKind::Coupled, {0.0, 0.0}, {0.0, 0.0}, 45.0, 2.5, MakeGeoBox(-0.5, 0.5, -0.5, 0.5));
+    both.id = "hover";
+    both.name = "ERBL 4";
+    MercatorView view;
+    view.center = {0.0, 0.0};
+    view.width = 900;
+    view.height = 700;
+    view.view_scale_ppm = 0.08;
+    auto project = [&](LatLon point) { return view.Project(point); };
+    const PencilDraw draw = ProjectPencilMarks({both}, view.Frame(), project);
+    EXPECT(draw.labels.empty());
+    EXPECT(!draw.solid.empty());
+    const PencilHit on_center = HitTestPencilMarks({both}, view.Project({0.0, 0.0}), view.Frame(), project);
+    EXPECT(on_center.hit);
+    EXPECT(on_center.text.find("045.0") != std::string::npos);
+    EXPECT(on_center.text.find("225.0") != std::string::npos);
+    EXPECT(on_center.text.find("2.5 NM") != std::string::npos);
+    EXPECT(on_center.text.find(',') == std::string::npos);
+    const LatLon east = RhumbDestination({0.0, 0.0}, 90.0, 2.5);
+    const PencilHit on_ring = HitTestPencilMarks({both}, view.Project(east), view.Frame(), project);
+    EXPECT(on_ring.hit);
+    EXPECT(on_ring.id == "hover");
+    const PencilHit away = HitTestPencilMarks({both}, {2.0, 2.0}, view.Frame(), project);
+    EXPECT(!away.hit);
+
+    PencilMark miles = MarkAt(PencilKind::VrmOnly, {0.0, 0.0}, {0.0, 0.0}, 0.0, 2.5, MakeGeoCircle({0.0, 0.0}, 5.0));
+    const PencilHit range_only = HitTestPencilMarks({miles}, view.Project(east), view.Frame(), project);
+    EXPECT(range_only.hit);
+    EXPECT(range_only.text == "2.5 NM");
+    EXPECT(PencilHoverText(line) == FormatBearingPair(90.0));
+
+    const std::string legacy =
+        "v1 4\n2\n1\t1\t1700000000\tcoupled\t90\t10\t0\t0\t0\t0\tERBL 1\n"
+        "bad line without enough fields\n"
+        "2\t0\t1700000060\tebl\t12.5\t0\t1\t2\t1\t2\tnome\n";
+    std::vector<PencilMark> loaded;
+    int seq = 1;
+    EXPECT(DeserializePencilMarks(legacy, loaded, seq));
+    EXPECT(loaded.size() == 2);
+    EXPECT(loaded[0].area.kind == PencilAreaKind::Legacy);
+    EXPECT(loaded[0].kind == PencilKind::Coupled);
+    const PencilGeometry old = DescribePencil(loaded[0]);
+    EXPECT(old.arcs.size() == 2);
+    EXPECT_NEAR(GeodesicDistanceNm(old.foot, old.forward_end), 10.0 * kPencilCoupledFactor, 0.05);
+    EXPECT(loaded[1].kind == PencilKind::EblOnly);
+    EXPECT(DescribePencil(loaded[1]).infinite_line);
+    EXPECT(seq >= 3);
+
+    ToolSession fresh = LiveErbl({0.0, 0.0}, 90.0, 3.5, false);
+    fresh.ruler_anchor = {0.2, 0.1};
+    EXPECT(SavePencilMark(fresh, MakeGeoCircle({0.0, 0.0}, 6.25), 1800000000.0));
+    const ConfigValues exported = ExportPluginSettings(fresh);
+    const ToolSession again = ImportPluginSettings(exported);
+    EXPECT(again.pencil_marks.size() == 1);
+    EXPECT(again.pencil_marks[0].area.kind == PencilAreaKind::Circle);
+    EXPECT_NEAR(again.pencil_marks[0].area.circle_radius_nm, 6.25, 1e-9);
+    EXPECT(NearPoint(again.pencil_marks[0].area.circle_center, {0.0, 0.0}));
+    EXPECT(again.pencil_marks[0].kind == PencilKind::Separated || again.pencil_marks[0].kind == PencilKind::Coupled ||
+           again.pencil_marks[0].kind == PencilKind::VrmOnly || again.pencil_marks[0].kind == PencilKind::EblOnly);
+
+    std::string blob = exported.at("PencilMarks");
+    const size_t radius_at = blob.find("6.25");
+    EXPECT(radius_at != std::string::npos);
+    if (radius_at != std::string::npos) {
+        blob.replace(radius_at, 4, "6,25");
+    }
+    ConfigValues comma = exported;
+    comma["PencilMarks"] = blob;
+    const ToolSession from_comma = ImportPluginSettings(comma);
+    EXPECT(from_comma.pencil_marks.size() == 1);
+    EXPECT_NEAR(from_comma.pencil_marks[0].area.circle_radius_nm, 6.25, 1e-6);
+}
+
+void TestGestureRadiusAndQuickEntry() {
+    EXPECT_NEAR(PencilClickRadiusPx(96.0, 1.0), 2.0 / 2.54 * 96.0, 1e-9);
+    EXPECT_NEAR(PencilClickRadiusPx(0.0, 1.0), 2.0 / 2.54 * 96.0, 1e-9);
+    EXPECT_NEAR(PencilClickRadiusPx(-5.0, 2.0), 2.0 / 2.54 * 192.0, 1e-6);
+    EXPECT_NEAR(PencilClickRadiusPx(5000.0, 1.0), 2.0 / 2.54 * 96.0, 1e-6);
+    EXPECT_NEAR(PencilClickRadiusPx(192.0, 1.0), 2.0 / 2.54 * 192.0, 1e-6);
+    const double two_cm = PencilClickRadiusPx(96.0, 1.0);
+    EXPECT(two_cm > 70.0);
+    EXPECT(two_cm < 80.0);
+
+    AreaGesture gesture;
+    AreaUpdate idle = AdvanceAreaGesture(gesture, AreaEvent::PointerDown, {10, 10});
+    EXPECT(!idle.consume);
+    EXPECT(idle.gesture.phase == AreaPhase::Idle);
+
+    AreaUpdate armed = AdvanceAreaGesture(gesture, AreaEvent::Toggle, {});
+    EXPECT(armed.consume);
+    EXPECT(armed.gesture.phase == AreaPhase::Armed);
+    AreaUpdate down = AdvanceAreaGesture(armed.gesture, AreaEvent::PointerDown, {20, 30});
+    EXPECT(down.consume);
+    EXPECT(down.gesture.phase == AreaPhase::Down);
+    AreaUpdate nudge = AdvanceAreaGesture(down.gesture, AreaEvent::PointerMove, {23, 32});
+    EXPECT(!nudge.gesture.moved);
+    EXPECT(!nudge.preview);
+    AreaUpdate tap = AdvanceAreaGesture(nudge.gesture, AreaEvent::PointerUp, {24, 33});
+    EXPECT(tap.commit_circle);
+    EXPECT(!tap.commit_quad);
+    EXPECT(tap.gesture.phase == AreaPhase::Idle);
+    EXPECT_NEAR(tap.commit_point.x, 20.0, 1e-9);
+
+    AreaUpdate drag = AdvanceAreaGesture(down.gesture, AreaEvent::PointerMove, {40, 50});
+    EXPECT(drag.gesture.moved);
+    EXPECT(drag.preview);
+    EXPECT(drag.preview_rect.Width() > kAreaDragSlopPx);
+    AreaUpdate box = AdvanceAreaGesture(drag.gesture, AreaEvent::PointerUp, {48, 60});
+    EXPECT(box.commit_quad);
+    EXPECT(!box.commit_circle);
+    EXPECT_NEAR(box.commit_rect.xmin, 20.0, 1e-9);
+    EXPECT_NEAR(box.commit_rect.xmax, 48.0, 1e-9);
+    EXPECT_NEAR(box.commit_rect.ymin, 30.0, 1e-9);
+    EXPECT_NEAR(box.commit_rect.ymax, 60.0, 1e-9);
+
+    AreaUpdate cancel = AdvanceAreaGesture(armed.gesture, AreaEvent::Cancel, {});
+    EXPECT(cancel.gesture.phase == AreaPhase::Idle);
+    AreaUpdate toggle_off = AdvanceAreaGesture(down.gesture, AreaEvent::Toggle, {});
+    EXPECT(toggle_off.gesture.phase == AreaPhase::Idle);
+    EXPECT(toggle_off.consume);
+
+    const QuickStep begin = BeginQuickErbl();
+    EXPECT(begin.focus_range);
+    EXPECT(begin.select_all);
+    EXPECT(!begin.focus_bearing);
+    const QuickStep from_enter = QuickErblKey(QuickField::Range, true, false);
+    const QuickStep from_tab = QuickErblKey(QuickField::Range, false, true);
+    EXPECT(from_enter.apply_range);
+    EXPECT(from_enter.focus_bearing);
+    EXPECT(from_enter.select_all);
+    EXPECT(from_enter.consume_key);
+    EXPECT(from_tab.apply_range);
+    EXPECT(from_tab.focus_bearing);
+    EXPECT(from_tab.consume_key);
+    const QuickStep bearing = QuickErblKey(QuickField::Bearing, true, false);
+    EXPECT(bearing.apply_bearing);
+    EXPECT(bearing.consume_key);
+    EXPECT(!bearing.focus_range);
+    const QuickStep bearing_tab = QuickErblKey(QuickField::Bearing, false, true);
+    EXPECT(!bearing_tab.consume_key);
+    EXPECT(!bearing_tab.apply_bearing);
+    const QuickStep other = QuickErblKey(QuickField::Range, false, false);
+    EXPECT(!other.consume_key);
+}
+
 }  // namespace
 
 int RunPencilTests() {
@@ -484,6 +730,9 @@ int RunPencilTests() {
     TestVrmAndEblOnly();
     TestDashedReciprocalAndLabels();
     TestCapturePersistenceAndHide();
+    TestAreaClip();
+    TestCircleClipHoverAndLegacy();
+    TestGestureRadiusAndQuickEntry();
     std::cout << "navtools lapis: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed;
 }

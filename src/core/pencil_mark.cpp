@@ -294,83 +294,35 @@ void AppendProjected(std::vector<ScreenPolyline>& destination,
 }
 
 void AppendSegment(std::vector<ScreenPolyline>& destination, LatLon a, LatLon b, const ViewFrame& view, const Projector& project) {
-    AppendProjected(destination, {a, b}, view, project, false);
-}
-
-Vec2 ClampLabel(Vec2 origin, const std::string& text, const ViewFrame& view) {
-    const LabelExtent extent = EstimateLabelExtent(text);
-    constexpr double kMargin = 4.0;
-    if (view.bounds.Width() <= extent.width + kMargin * 2.0 || view.bounds.Height() <= extent.height + kMargin * 2.0) {
-        return origin;
+    // Dois pontos só ficam a milhares de pixels no zoom grande, e
+    // SplitOnScreenJump jogaria a corda fora. Os passos seguem a loxodromia
+    // no plano da Mercator e cabem no limiar do salto.
+    const double ref = a.lon;
+    auto merc = [&](LatLon point) {
+        const double lon = ref + NormalizeLongitude(point.lon - ref);
+        return std::pair<double, double>{Radians(lon) * kEarthRadiusMeters, MercatorNorthing(point.lat) * kEarthRadiusMeters};
+    };
+    auto unmerc = [&](double x, double y) {
+        const double north = y / kEarthRadiusMeters;
+        const double lat = ClampLat(Degrees(2.0 * std::atan(std::exp(north)) - kPi / 2.0));
+        return LatLon{lat, NormalizeLongitude(Degrees(x / kEarthRadiusMeters))};
+    };
+    const auto from = merc(a);
+    const auto to = merc(b);
+    const double length_m = std::hypot(to.first - from.first, to.second - from.second);
+    const double scale = view.view_scale_ppm > 1e-12 ? view.view_scale_ppm : 1e-12;
+    const double step_m = std::max(160.0 / scale, 50.0);
+    int steps = 1;
+    if (length_m > step_m) {
+        steps = std::clamp(static_cast<int>(std::ceil(length_m / step_m)), 1, 2000);
     }
-    origin.x = std::clamp(origin.x, view.bounds.xmin + kMargin, view.bounds.xmax - kMargin - extent.width);
-    origin.y = std::clamp(origin.y, view.bounds.ymin + kMargin, view.bounds.ymax - kMargin - extent.height);
-    return origin;
-}
-
-void PlaceLabels(PencilDraw& draw,
-                 const PencilGeometry& geometry,
-                 const ViewFrame& view,
-                 const Projector& project,
-                 const std::vector<ScreenPolyline>& solid,
-                 const std::vector<ScreenPolyline>& dashed) {
-    if (!project) {
-        return;
+    std::vector<LatLon> samples;
+    samples.reserve(static_cast<size_t>(steps) + 1);
+    for (int i = 0; i <= steps; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(steps);
+        samples.push_back(unmerc(from.first + (to.first - from.first) * t, from.second + (to.second - from.second) * t));
     }
-    Vec2 bearing_px{};
-    bool has_bearing = false;
-    if (!geometry.bearing_label.empty()) {
-        const ScreenPolyline* host = nullptr;
-        if (!solid.empty()) {
-            host = &solid.front();
-        } else if (!dashed.empty()) {
-            host = &dashed.front();
-        }
-        if (host && host->points.size() >= 2) {
-            bearing_px = RulerLabelPoint(host->points.front(), host->points.back(), 16.0, view.bounds);
-            has_bearing = true;
-        } else if (geometry.infinite_line || geometry.has_forward) {
-            const Vec2 anchor = project(geometry.infinite_line ? geometry.foot : geometry.forward_end);
-            if (view.bounds.Contains(anchor)) {
-                bearing_px = anchor + Vec2{14.0, -18.0};
-                has_bearing = true;
-            }
-        }
-    }
-
-    Vec2 radius_px{};
-    bool has_radius = false;
-    if (!geometry.radius_label.empty() && (geometry.full_circle || !geometry.arcs.empty() || geometry.kind == PencilKind::VrmOnly ||
-                                           geometry.kind == PencilKind::Coupled || geometry.kind == PencilKind::Separated)) {
-        const Vec2 center = project(geometry.circle_center);
-        if (view.bounds.Contains(center)) {
-            radius_px = {center.x + 12.0, center.y + 10.0};
-            has_radius = true;
-        } else if (!solid.empty() && !solid.back().points.empty()) {
-            radius_px = solid.back().points.front();
-            has_radius = true;
-        }
-    }
-
-    if (has_bearing) {
-        bearing_px = ClampLabel(bearing_px, geometry.bearing_label, view);
-    }
-    if (has_radius) {
-        radius_px = ClampLabel(radius_px, geometry.radius_label, view);
-    }
-    if (has_bearing && has_radius) {
-        const LabelExtent bearing_ext = EstimateLabelExtent(geometry.bearing_label);
-        const LabelExtent radius_ext = EstimateLabelExtent(geometry.radius_label);
-        if (LabelBoxesOverlap(bearing_px, bearing_ext, radius_px, radius_ext, 6.0)) {
-            bearing_px = ClampLabel(bearing_px + Vec2{0.0, -bearing_ext.height - 8.0}, geometry.bearing_label, view);
-        }
-    }
-    if (has_bearing) {
-        draw.labels.push_back({bearing_px, geometry.bearing_label});
-    }
-    if (has_radius) {
-        draw.labels.push_back({radius_px, geometry.radius_label});
-    }
+    AppendProjected(destination, samples, view, project, false);
 }
 
 void ProjectInfinite(PencilDraw& draw, const PencilGeometry& geometry, const ViewFrame& view, const Projector& project) {
@@ -409,6 +361,463 @@ void ProjectInfinite(PencilDraw& draw, const PencilGeometry& geometry, const Vie
     for (ScreenPolyline& piece : DashPolyline({anchor, from}, kPencilDashPx, kPencilGapPx)) {
         draw.dashed.push_back(std::move(piece));
     }
+}
+
+struct Merc {
+    double x = 0;
+    double y = 0;
+};
+
+Merc ToMerc(LatLon point, double ref_lon) {
+    const double lon = ref_lon + NormalizeLongitude(point.lon - ref_lon);
+    return {Radians(lon) * kEarthRadiusMeters, MercatorNorthing(point.lat) * kEarthRadiusMeters};
+}
+
+LatLon FromMerc(Merc point) {
+    const double y = point.y / kEarthRadiusMeters;
+    const double lat = ClampLat(Degrees(2.0 * std::atan(std::exp(y)) - kPi / 2.0));
+    const double lon = NormalizeLongitude(Degrees(point.x / kEarthRadiusMeters));
+    return {lat, lon};
+}
+
+double PolyArea(const std::vector<Merc>& poly) {
+    double area = 0.0;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Merc a = poly[i];
+        const Merc b = poly[(i + 1) % poly.size()];
+        area += a.x * b.y - b.x * a.y;
+    }
+    return area;
+}
+
+bool PointInConvex(Merc point, const std::vector<Merc>& poly) {
+    if (poly.size() < 3) {
+        return false;
+    }
+    const double wind = PolyArea(poly) >= 0.0 ? 1.0 : -1.0;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Merc a = poly[i];
+        const Merc b = poly[(i + 1) % poly.size()];
+        const double cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+        if (cross * wind < -1.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Recorta a reta P + t * dir (t livre) ou o segmento (t em [0, 1] se `segment`)
+// contra um polígono convexo. dir não precisa ser unitário no segmento.
+bool ClipToConvex(Merc origin, Merc dir, const std::vector<Merc>& poly, bool segment, double& t0, double& t1) {
+    if (poly.size() < 3) {
+        return false;
+    }
+    const double dir_len = std::hypot(dir.x, dir.y);
+    if (dir_len < 1e-9) {
+        return false;
+    }
+    const double wind = PolyArea(poly) >= 0.0 ? 1.0 : -1.0;
+    t0 = segment ? 0.0 : -1.0e9;
+    t1 = segment ? 1.0 : 1.0e9;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Merc a = poly[i];
+        const Merc b = poly[(i + 1) % poly.size()];
+        const Merc normal{-(b.y - a.y) * wind, (b.x - a.x) * wind};
+        const double denom = normal.x * dir.x + normal.y * dir.y;
+        const double c = normal.x * (origin.x - a.x) + normal.y * (origin.y - a.y);
+        if (std::abs(denom) < 1e-7) {
+            if (c < -1.0) {
+                return false;
+            }
+            continue;
+        }
+        const double bound = -c / denom;
+        if (denom > 0.0) {
+            t0 = std::max(t0, bound);
+        } else {
+            t1 = std::min(t1, bound);
+        }
+        if (t0 > t1) {
+            return false;
+        }
+    }
+    return t1 > t0;
+}
+
+struct ClipRegion {
+    bool circle = false;
+    LatLon circle_center{};
+    double radius_nm = 0;
+    std::vector<Merc> poly;
+    double ref_lon = 0;
+    bool ok = false;
+};
+
+ClipRegion PrepareClip(const PencilArea& area) {
+    ClipRegion region;
+    if (area.kind == PencilAreaKind::Circle) {
+        if (!FinitePoint(area.circle_center) || !(area.circle_radius_nm > 1e-6)) {
+            return region;
+        }
+        region.circle = true;
+        region.circle_center = area.circle_center;
+        region.radius_nm = area.circle_radius_nm;
+        region.ok = true;
+        return region;
+    }
+    if (area.kind != PencilAreaKind::Quad) {
+        return region;
+    }
+    region.ref_lon = area.corner[0].lon;
+    for (const LatLon& corner : area.corner) {
+        if (!FinitePoint(corner)) {
+            return {};
+        }
+        region.poly.push_back(ToMerc(corner, region.ref_lon));
+    }
+    if (std::abs(PolyArea(region.poly)) < 1.0) {
+        return {};
+    }
+    region.ok = true;
+    return region;
+}
+
+bool InsideClip(const ClipRegion& region, LatLon point) {
+    if (!FinitePoint(point)) {
+        return false;
+    }
+    if (region.circle) {
+        return GeodesicDistanceNm(region.circle_center, point) <= region.radius_nm + 1e-4;
+    }
+    return PointInConvex(ToMerc(point, region.ref_lon), region.poly);
+}
+
+LatLon AtSignedNm(LatLon anchor, double bearing, double signed_nm) {
+    if (!(std::abs(signed_nm) > 1e-8)) {
+        return anchor;
+    }
+    if (signed_nm > 0.0) {
+        return RhumbDestination(anchor, bearing, signed_nm);
+    }
+    return RhumbDestination(anchor, ReciprocalBearing(bearing), -signed_nm);
+}
+
+void EmitSignedNm(PencilGeometry& geometry, LatLon anchor, double bearing, double t0, double t1) {
+    if (!(t1 > t0 + 1e-4)) {
+        return;
+    }
+    if (t0 < 0.0 && t1 > 0.0) {
+        geometry.foot = anchor;
+        if (t1 > 1e-4) {
+            geometry.has_forward = true;
+            geometry.forward_end = AtSignedNm(anchor, bearing, t1);
+        }
+        if (t0 < -1e-4) {
+            geometry.has_back = true;
+            geometry.back_end = AtSignedNm(anchor, bearing, t0);
+        }
+        return;
+    }
+    if (t1 > 0.0) {
+        geometry.has_forward = true;
+        geometry.foot = AtSignedNm(anchor, bearing, std::max(t0, 0.0));
+        geometry.forward_end = AtSignedNm(anchor, bearing, t1);
+        return;
+    }
+    geometry.has_back = true;
+    geometry.foot = AtSignedNm(anchor, bearing, t1);
+    geometry.back_end = AtSignedNm(anchor, bearing, t0);
+}
+
+void EmitMercatorSpan(PencilGeometry& geometry, Merc origin, Merc unit, double t0, double t1) {
+    if (!(t1 > t0 + 0.5)) {
+        return;
+    }
+    auto at = [&](double t) { return FromMerc({origin.x + unit.x * t, origin.y + unit.y * t}); };
+    if (t0 < -0.5 && t1 > 0.5) {
+        geometry.foot = at(0.0);
+        geometry.has_forward = true;
+        geometry.forward_end = at(t1);
+        geometry.has_back = true;
+        geometry.back_end = at(t0);
+        return;
+    }
+    if (t1 > 0.0) {
+        geometry.has_forward = true;
+        geometry.foot = at(std::max(t0, 0.0));
+        geometry.forward_end = at(t1);
+        return;
+    }
+    geometry.has_back = true;
+    geometry.foot = at(std::min(t1, 0.0));
+    geometry.back_end = at(t0);
+}
+
+void ClipRhumbToCircle(PencilGeometry& geometry, LatLon anchor, double bearing, const ClipRegion& region) {
+    const LatLon foot = RhumbFoot(anchor, bearing, region.circle_center);
+    const Merc anchor_m = ToMerc(anchor, anchor.lon);
+    const Merc foot_m = ToMerc(foot, anchor.lon);
+    const double east = std::sin(Radians(bearing));
+    const double north = std::cos(Radians(bearing));
+    const double along = (foot_m.x - anchor_m.x) * east + (foot_m.y - anchor_m.y) * north;
+    const double foot_nm = GeodesicDistanceNm(anchor, foot);
+    const double signed_foot = along >= 0.0 ? foot_nm : -foot_nm;
+    auto distance_at = [&](double signed_nm) {
+        return GeodesicDistanceNm(region.circle_center, AtSignedNm(anchor, bearing, signed_nm));
+    };
+    const double window = std::max(region.radius_nm * 4.0, 1.0);
+    double lo = signed_foot - window;
+    double hi = signed_foot + window;
+    for (int i = 0; i < 48; ++i) {
+        const double m1 = lo + (hi - lo) / 3.0;
+        const double m2 = hi - (hi - lo) / 3.0;
+        if (distance_at(m1) < distance_at(m2)) {
+            hi = m2;
+        } else {
+            lo = m1;
+        }
+    }
+    const double nearest = 0.5 * (lo + hi);
+    if (distance_at(nearest) > region.radius_nm + 1e-3) {
+        return;
+    }
+    auto outer = [&](double sign) {
+        double step = std::max(region.radius_nm * 0.25, 0.02);
+        double s = nearest;
+        for (int i = 0; i < 24; ++i) {
+            s += sign * step;
+            if (distance_at(s) > region.radius_nm) {
+                return s;
+            }
+            step *= 1.5;
+        }
+        return s;
+    };
+    auto root = [&](double inside, double outside) {
+        for (int i = 0; i < 40; ++i) {
+            const double mid = 0.5 * (inside + outside);
+            if (distance_at(mid) <= region.radius_nm) {
+                inside = mid;
+            } else {
+                outside = mid;
+            }
+        }
+        return 0.5 * (inside + outside);
+    };
+    const double positive = outer(1.0);
+    const double negative = outer(-1.0);
+    double t_hi = nearest;
+    double t_lo = nearest;
+    if (distance_at(positive) > region.radius_nm) {
+        t_hi = root(nearest, positive);
+    }
+    if (distance_at(negative) > region.radius_nm) {
+        t_lo = root(nearest, negative);
+    }
+    EmitSignedNm(geometry, anchor, bearing, t_lo, t_hi);
+}
+
+void ClipRhumbToQuad(PencilGeometry& geometry, LatLon anchor, double bearing, const ClipRegion& region) {
+    const Merc origin = ToMerc(anchor, region.ref_lon);
+    const Merc dir{std::sin(Radians(bearing)), std::cos(Radians(bearing))};
+    double t0 = 0.0;
+    double t1 = 0.0;
+    if (!ClipToConvex(origin, dir, region.poly, false, t0, t1)) {
+        return;
+    }
+    EmitMercatorSpan(geometry, origin, dir, t0, t1);
+}
+
+bool IntersectRingCircle(LatLon vrm_center,
+                         double vrm_nm,
+                         LatLon sel_center,
+                         double sel_nm,
+                         bool& full,
+                         double& mid_bearing,
+                         double& half_deg) {
+    full = false;
+    const double r1 = vrm_nm / kEarthRadiusNm;
+    const double r2 = sel_nm / kEarthRadiusNm;
+    const double d = GeodesicDistanceNm(vrm_center, sel_center) / kEarthRadiusNm;
+    constexpr double kTol = 1e-8;
+    if (d + r1 <= r2 + kTol) {
+        full = true;
+        return true;
+    }
+    if (d < 1e-8) {
+        full = r2 + kTol >= r1;
+        return full;
+    }
+    if (d + r2 < r1 - kTol || d > r1 + r2 + kTol) {
+        return false;
+    }
+    const double denom = std::sin(r1) * std::sin(d);
+    if (!(std::abs(denom) > 1e-14)) {
+        return false;
+    }
+    double cos_theta = (std::cos(r2) - std::cos(r1) * std::cos(d)) / denom;
+    cos_theta = std::clamp(cos_theta, -1.0, 1.0);
+    half_deg = Degrees(std::acos(cos_theta));
+    mid_bearing = InitialGeodesicBearing(vrm_center, sel_center);
+    if (half_deg * 2.0 >= 359.5) {
+        full = true;
+    }
+    return true;
+}
+
+void AddArc(PencilGeometry& geometry, LatLon center, double radius, double from_deg, double span_deg) {
+    if (!(span_deg > 0.05)) {
+        return;
+    }
+    const int steps = std::clamp(static_cast<int>(std::ceil(span_deg / 2.0)), 2, 240);
+    PencilArc arc;
+    arc.center_bearing_deg = NormalizeBearing(from_deg + span_deg * 0.5);
+    arc.span_deg = span_deg;
+    arc.samples.reserve(static_cast<size_t>(steps) + 1);
+    for (int i = 0; i <= steps; ++i) {
+        const double bearing = from_deg + span_deg * (static_cast<double>(i) / static_cast<double>(steps));
+        arc.samples.push_back(GeodesicDestination(center, bearing, radius));
+    }
+    geometry.arcs.push_back(std::move(arc));
+}
+
+void ClipRingToCircle(PencilGeometry& geometry, LatLon center, double radius, const ClipRegion& region) {
+    bool full = false;
+    double mid = 0.0;
+    double half = 0.0;
+    if (!IntersectRingCircle(center, radius, region.circle_center, region.radius_nm, full, mid, half)) {
+        return;
+    }
+    if (full) {
+        geometry.full_circle = true;
+        geometry.circle_center = center;
+        geometry.radius_nm = radius;
+        return;
+    }
+    AddArc(geometry, center, radius, mid - half, half * 2.0);
+}
+
+void ClipRingToQuad(PencilGeometry& geometry, LatLon center, double radius, const ClipRegion& region) {
+    constexpr int kSteps = 360;
+    std::vector<char> inside(static_cast<size_t>(kSteps), 0);
+    int outside = -1;
+    for (int i = 0; i < kSteps; ++i) {
+        const double bearing = (360.0 * i) / kSteps;
+        inside[static_cast<size_t>(i)] = InsideClip(region, GeodesicDestination(center, bearing, radius)) ? 1 : 0;
+        if (!inside[static_cast<size_t>(i)]) {
+            outside = i;
+        }
+    }
+    if (outside < 0 && InsideClip(region, center)) {
+        geometry.full_circle = true;
+        geometry.circle_center = center;
+        geometry.radius_nm = radius;
+        return;
+    }
+    if (outside < 0) {
+        outside = 0;
+    }
+    auto bearing_at = [&](int index) { return (360.0 * index) / kSteps; };
+    auto inside_at = [&](double bearing) { return InsideClip(region, GeodesicDestination(center, bearing, radius)); };
+    auto boundary = [&](double in_b, double out_b) {
+        for (int n = 0; n < 24; ++n) {
+            const double mid = 0.5 * (in_b + out_b);
+            if (inside_at(mid)) {
+                in_b = mid;
+            } else {
+                out_b = mid;
+            }
+        }
+        return GeodesicDestination(center, 0.5 * (in_b + out_b), radius);
+    };
+    std::vector<LatLon> current;
+    auto flush = [&]() {
+        if (current.size() >= 2) {
+            PencilArc arc;
+            arc.samples = current;
+            geometry.arcs.push_back(std::move(arc));
+        }
+        current.clear();
+    };
+    for (int step = 0; step < kSteps; ++step) {
+        const int i = outside + step;
+        const int j = i + 1;
+        const bool a_in = inside[static_cast<size_t>(i % kSteps)] != 0;
+        const bool b_in = inside[static_cast<size_t>(j % kSteps)] != 0;
+        const double ba = bearing_at(i);
+        const double bb = bearing_at(j);
+        const LatLon pa = GeodesicDestination(center, ba, radius);
+        const LatLon pb = GeodesicDestination(center, bb, radius);
+        if (a_in && b_in) {
+            if (current.empty()) {
+                current.push_back(pa);
+            }
+            current.push_back(pb);
+            continue;
+        }
+        if (a_in && !b_in) {
+            if (current.empty()) {
+                current.push_back(pa);
+            }
+            current.push_back(boundary(ba, bb));
+            flush();
+            continue;
+        }
+        if (!a_in && b_in) {
+            flush();
+            current.push_back(boundary(bb, ba));
+            current.push_back(pb);
+            continue;
+        }
+        double t0 = 0.0;
+        double t1 = 0.0;
+        const Merc a = ToMerc(pa, region.ref_lon);
+        const Merc b = ToMerc(pb, region.ref_lon);
+        if (ClipToConvex(a, {b.x - a.x, b.y - a.y}, region.poly, true, t0, t1)) {
+            flush();
+            current.push_back(FromMerc({a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0}));
+            current.push_back(FromMerc({a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1}));
+            flush();
+        }
+    }
+    flush();
+}
+
+PencilGeometry DescribeClipped(const PencilMark& mark) {
+    PencilGeometry geometry;
+    geometry.kind = mark.kind;
+    geometry.bearing_deg = NormalizeBearing(mark.bearing_deg);
+    geometry.radius_nm = mark.radius_nm;
+    geometry.foot = mark.kind == PencilKind::VrmOnly ? mark.vrm_center : mark.ebl_anchor;
+    geometry.circle_center = mark.vrm_center;
+    const ClipRegion region = PrepareClip(mark.area);
+    if (!region.ok) {
+        return geometry;
+    }
+    const bool want_line = mark.kind != PencilKind::VrmOnly && FinitePoint(mark.ebl_anchor);
+    const bool want_ring = mark.kind != PencilKind::EblOnly && FinitePoint(mark.vrm_center) && mark.radius_nm >= 0.01;
+    if (want_line) {
+        if (region.circle) {
+            ClipRhumbToCircle(geometry, mark.ebl_anchor, geometry.bearing_deg, region);
+        } else {
+            ClipRhumbToQuad(geometry, mark.ebl_anchor, geometry.bearing_deg, region);
+        }
+        if (geometry.has_forward || geometry.has_back) {
+            geometry.bearing_label = FormatBearingPair(geometry.bearing_deg);
+        }
+    }
+    if (want_ring) {
+        if (region.circle) {
+            ClipRingToCircle(geometry, mark.vrm_center, mark.radius_nm, region);
+        } else {
+            ClipRingToQuad(geometry, mark.vrm_center, mark.radius_nm, region);
+        }
+        if (geometry.full_circle || !geometry.arcs.empty()) {
+            geometry.radius_label = FormatRadiusNm(mark.radius_nm);
+            geometry.circle_center = mark.vrm_center;
+        }
+    }
+    return geometry;
 }
 
 int NumericId(const std::string& id) {
@@ -456,6 +865,9 @@ LatLon RhumbFoot(LatLon line_point, double bearing_deg, LatLon point) {
 }
 
 PencilGeometry DescribePencil(const PencilMark& mark) {
+    if (mark.area.kind != PencilAreaKind::Legacy) {
+        return DescribeClipped(mark);
+    }
     PencilGeometry geometry;
     geometry.kind = mark.kind;
     geometry.bearing_deg = NormalizeBearing(mark.bearing_deg);
@@ -611,19 +1023,67 @@ PencilDraw ProjectPencilMarks(const std::vector<PencilMark>& marks,
         if (geometry.full_circle) {
             AppendProjected(solid, GeodesicCircle(geometry.circle_center, geometry.radius_nm, circle_segments), view, project, true);
         }
-        PencilDraw one;
-        PlaceLabels(one, geometry, view, project, solid, dashed);
         for (ScreenPolyline& part : solid) {
             draw.solid.push_back(std::move(part));
         }
         for (ScreenPolyline& part : dashed) {
             draw.dashed.push_back(std::move(part));
         }
-        for (PencilDrawLabel& label : one.labels) {
-            draw.labels.push_back(std::move(label));
-        }
     }
     return draw;
+}
+
+std::string PencilHoverText(const PencilMark& mark) {
+    const bool degrees = mark.kind != PencilKind::VrmOnly;
+    const bool miles = mark.kind != PencilKind::EblOnly;
+    std::string text;
+    if (degrees) {
+        text += FormatBearingPair(mark.bearing_deg);
+    }
+    if (degrees && miles) {
+        text += "  ";
+    }
+    if (miles) {
+        text += FormatRadiusNm(mark.radius_nm);
+    }
+    return text;
+}
+
+PencilHit HitTestPencilMarks(const std::vector<PencilMark>& marks,
+                             Vec2 mouse,
+                             const ViewFrame& view,
+                             const Projector& project,
+                             double threshold_px) {
+    PencilHit best;
+    if (!project || !(threshold_px > 0.0)) {
+        return best;
+    }
+    double best_distance = threshold_px;
+    for (const PencilMark& mark : marks) {
+        if (!mark.visible) {
+            continue;
+        }
+        const PencilDraw draw = ProjectPencilMarks({mark}, view, project);
+        const double distance = std::min(DistancePointToPolylines(mouse, draw.solid), DistancePointToPolylines(mouse, draw.dashed));
+        if (distance <= best_distance) {
+            best_distance = distance;
+            best.hit = true;
+            best.id = mark.id;
+            best.text = PencilHoverText(mark);
+        }
+    }
+    return best;
+}
+
+PencilDrawLabel HoverLabelFor(Vec2 mouse, const std::string& text, const ViewFrame& view) {
+    Vec2 origin{mouse.x + 14.0, mouse.y - 28.0};
+    const LabelExtent extent = EstimateLabelExtent(text);
+    constexpr double kMargin = 4.0;
+    if (view.bounds.Width() > extent.width + kMargin * 2.0 && view.bounds.Height() > extent.height + kMargin * 2.0) {
+        origin.x = std::clamp(origin.x, view.bounds.xmin + kMargin, view.bounds.xmax - kMargin - extent.width);
+        origin.y = std::clamp(origin.y, view.bounds.ymin + kMargin, view.bounds.ymax - kMargin - extent.height);
+    }
+    return {origin, text};
 }
 
 std::string FormatUtcMinute(double unix_seconds) {
@@ -691,11 +1151,23 @@ LatLon PencilFocus(const PencilMark& mark) {
     return {lat, lon};
 }
 
+std::string AreaToken(PencilAreaKind kind) {
+    switch (kind) {
+        case PencilAreaKind::Quad:
+            return "quad";
+        case PencilAreaKind::Circle:
+            return "circle";
+        case PencilAreaKind::Legacy:
+            return "legacy";
+    }
+    return "legacy";
+}
+
 std::string SerializePencilMarks(const std::vector<PencilMark>& marks, int next_seq) {
     if (next_seq < 1) {
         next_seq = 1;
     }
-    std::string text = "v1 " + std::to_string(next_seq) + "\n" + std::to_string(marks.size()) + "\n";
+    std::string text = "v2 " + std::to_string(next_seq) + "\n" + std::to_string(marks.size()) + "\n";
     for (const PencilMark& mark : marks) {
         text += EscapeField(mark.id);
         text.push_back('\t');
@@ -718,6 +1190,20 @@ std::string SerializePencilMarks(const std::vector<PencilMark>& marks, int next_
         text += FormatNumber(mark.vrm_center.lon);
         text.push_back('\t');
         text += EscapeField(mark.name);
+        text.push_back('\t');
+        text += AreaToken(mark.area.kind);
+        for (const LatLon& corner : mark.area.corner) {
+            text.push_back('\t');
+            text += FormatNumber(corner.lat);
+            text.push_back('\t');
+            text += FormatNumber(corner.lon);
+        }
+        text.push_back('\t');
+        text += FormatNumber(mark.area.circle_center.lat);
+        text.push_back('\t');
+        text += FormatNumber(mark.area.circle_center.lon);
+        text.push_back('\t');
+        text += FormatNumber(mark.area.circle_radius_nm);
         text.push_back('\n');
     }
     return text;
@@ -726,7 +1212,9 @@ std::string SerializePencilMarks(const std::vector<PencilMark>& marks, int next_
 bool DeserializePencilMarks(const std::string& text, std::vector<PencilMark>& marks, int& next_seq) {
     marks.clear();
     const std::vector<std::string> lines = LinesOf(text);
-    if (lines.empty() || lines.front().compare(0, 3, "v1 ") != 0) {
+    const bool version1 = !lines.empty() && lines.front().compare(0, 3, "v1 ") == 0;
+    const bool version2 = !lines.empty() && lines.front().compare(0, 3, "v2 ") == 0;
+    if (!version1 && !version2) {
         return false;
     }
     int seq = 1;
@@ -765,6 +1253,21 @@ bool DeserializePencilMarks(const std::string& text, std::vector<PencilMark>& ma
         mark.vrm_center.lat = ParseNumber(fields[8], 0.0);
         mark.vrm_center.lon = NormalizeLongitude(ParseNumber(fields[9], 0.0));
         mark.name = UnescapeField(fields[10]);
+        if (fields.size() >= 23) {
+            if (fields[11] == "quad") {
+                mark.area.kind = PencilAreaKind::Quad;
+                for (int corner = 0; corner < 4; ++corner) {
+                    mark.area.corner[corner].lat = ParseNumber(fields[static_cast<size_t>(12 + corner * 2)], 0.0);
+                    mark.area.corner[corner].lon =
+                        NormalizeLongitude(ParseNumber(fields[static_cast<size_t>(13 + corner * 2)], 0.0));
+                }
+            } else if (fields[11] == "circle") {
+                mark.area.kind = PencilAreaKind::Circle;
+            }
+            mark.area.circle_center.lat = ParseNumber(fields[20], 0.0);
+            mark.area.circle_center.lon = NormalizeLongitude(ParseNumber(fields[21], 0.0));
+            mark.area.circle_radius_nm = ParseNumber(fields[22], 0.0);
+        }
         if (mark.id.empty() || !std::isfinite(mark.created_unix)) {
             continue;
         }
