@@ -214,7 +214,12 @@ int navtools_pi::Init() {
     EnsureLocaleCatalog();
     LoadConfig();
     m_tool_id = InstallToolbarTool();
-    auto* item = new wxMenuItem(nullptr, wxID_ANY, _("Center ERBL here"));
+    // No wxQt do Android (wxWidgets 3.1.0), o wxMenuItem cria o QAction com
+    // parent->GetHandle(): pai nulo derruba o OpenCPN ao ativar o plugin.
+    // O pai vive enquanto o processo viver, para o QAction nunca perder o dono
+    // nem ser apagado duas vezes; o OpenCPN só copia o texto e o id do item.
+    static wxMenu* const s_menu_parent = new wxMenu();
+    auto* item = new wxMenuItem(s_menu_parent, wxID_ANY, _("Center ERBL here"));
     m_center_dividers_id = AddCanvasContextMenuItem(item, this);
     if (m_center_dividers_id < 0) {
         delete item;
@@ -259,7 +264,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 11; }
+int navtools_pi::GetPlugInVersionPatch() { return 12; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }

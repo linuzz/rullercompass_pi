@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(navtools_pi VERSION 1.0.11 LANGUAGES CXX)
+project(navtools_pi VERSION 1.0.12 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,7 @@ if(NAVTOOLS_BUILD_TESTS)
   add_test(NAME geometry COMMAND navtools_tests)
   add_test(NAME i18n COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_i18n.py")
   add_test(NAME metadata COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metadata_encoding.py")
+  add_test(NAME menu_parent COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_menu_parent.py")
 endif()
 
 if(NAVTOOLS_BUILD_PLUGIN)
