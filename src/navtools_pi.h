@@ -106,6 +106,7 @@ private:
     void CommitAreaSelection(bool circle, navtools::Vec2 point, navtools::RectD rect);
     void ReleaseAreaCapture();
     double ClickRadiusPx() const;
+    double UiScale() const override;
     const navtools::PencilMark* FindPencil(const std::string& id) const;
     void RefreshCanvases() const;
     void CancelDrag(bool save);

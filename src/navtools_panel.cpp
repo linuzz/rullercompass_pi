@@ -1,5 +1,6 @@
 #include "navtools_panel.h"
 
+#include "display_scale.h"
 #include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
@@ -637,36 +638,38 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_controls = body;
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
-    m_together = new wxCheckBox(body, wxID_ANY, _("Keep ruler (EBL) and dividers (VRM) together"));
+    if (TouchLayout()) {
+        // No Android a janela não tem barra de título nem X: o painel traz o próprio botão.
+        m_close = new wxButton(body, wxID_ANY, _("Close"));
+        sizer->Add(m_close, 0, wxALIGN_RIGHT | wxBOTTOM, 6);
+    }
+
+    m_together = AddCheck(body, sizer, _("Keep ruler (EBL) and dividers (VRM) together"), 2);
     m_together->SetValue(state.keep_together);
     m_together->SetToolTip(_(
         "The ruler (EBL) passes through the center of the dividers (VRM). Dragging the line, the circumference, or the cross "
         "moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference "
         "changes the radius. Center moves both to the center of the chart."));
-    sizer->Add(m_together, 0, wxBOTTOM, 2);
 
-    m_snap = new wxCheckBox(body, wxID_ANY, _("Snap to tangent/center (or Shift)"));
+    m_snap = AddCheck(body, sizer, _("Snap to tangent/center (or Shift)"), 2);
     m_snap->SetValue(state.snap_enabled);
     m_snap->SetToolTip(_(
         "With the two tools separate, the ruler (EBL) snaps to the center or the tangent of the dividers (VRM), and the "
         "dividers (VRM) snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust "
         "radius/angle, is rotating the line or changing the radius."));
-    sizer->Add(m_snap, 0, wxBOTTOM, 2);
 
-    m_adjust = new wxCheckBox(body, wxID_ANY, _("Adjust radius/angle while dragging (or Alt)"));
+    m_adjust = AddCheck(body, sizer, _("Adjust radius/angle while dragging (or Alt)"), 2);
     m_adjust->SetValue(state.adjust_on_drag);
     m_adjust->SetToolTip(_(
         "Dragging the circumference changes the radius, and dragging the line rotates the true bearing about the "
         "anchor. The cross keeps moving the center. When this is off, hold Alt to adjust for that drag only. The "
         "option is saved."));
-    sizer->Add(m_adjust, 0, wxBOTTOM, 2);
 
-    m_chart_lock = new wxCheckBox(body, wxID_ANY, _("Lock on the chart (or Ctrl)"));
+    m_chart_lock = AddCheck(body, sizer, _("Lock on the chart (or Ctrl)"), 8);
     m_chart_lock->SetValue(false);
     m_chart_lock->SetToolTip(_(
         "The click passes through the ruler (EBL) and the dividers (VRM) and selects the chart object. Hold Ctrl to lock only "
         "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
-    sizer->Add(m_chart_lock, 0, wxBOTTOM, 8);
 
     if (TouchLayout()) {
         m_center_here = new wxButton(body, wxID_ANY, _("Center ERBL here"));
@@ -688,10 +691,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     mode_row->Add(m_offcent, 0);
     sizer->Add(mode_row, 0, wxBOTTOM, 8);
 
-    m_ruler = new wxCheckBox(body, wxID_ANY, _("Parallel ruler (EBL)"));
+    m_ruler = AddCheck(body, sizer, _("Parallel ruler (EBL)"), 2);
     m_ruler->SetValue(state.ruler_enabled);
     m_ruler->SetToolTip(_("Draws a rhumb line at the true bearing."));
-    sizer->Add(m_ruler, 0, wxBOTTOM, 2);
 
     const char separator = navtools::kDisplayedDecimalSeparator;
 
@@ -719,10 +721,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 
     sizer->AddSpacer(10);
 
-    m_compass = new wxCheckBox(body, wxID_ANY, _("Nautical dividers (VRM)"));
+    m_compass = AddCheck(body, sizer, _("Nautical dividers (VRM)"), 2);
     m_compass->SetValue(state.compass_enabled);
     m_compass->SetToolTip(_("Draws a circle of constant geodesic distance."));
-    sizer->Add(m_compass, 0, wxBOTTOM, 2);
 
     sizer->Add(new wxStaticText(body, wxID_ANY, _("Radius (NM)")), 0, wxTOP, 2);
     auto* radius_row = new wxBoxSizer(wxHORIZONTAL);
@@ -781,7 +782,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_marks_scroll = new wxScrolledWindow(m_marks_side, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
     m_marks_scroll->SetScrollRate(0, FromDIP(16));
     if (TouchLayout()) {
-        m_marks_scroll->SetMinSize(FromDIP(wxSize(260, 140)));
+        const double ui = m_host ? m_host->UiScale() : 1.0;
+        m_marks_scroll->SetMinSize(wxSize(navtools::ScalePx(140, ui), navtools::ScalePx(70, ui)));
     } else {
         m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
     }
@@ -793,12 +795,14 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     side->Add(m_delete_all, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     m_marks_side->SetSizer(side);
     if (TouchLayout()) {
-        m_marks_side->SetMinSize(FromDIP(wxSize(280, 180)));
+        const double ui = m_host ? m_host->UiScale() : 1.0;
+        m_marks_side->SetMinSize(wxSize(navtools::ScalePx(160, ui), navtools::ScalePx(100, ui)));
     } else {
         m_marks_side->SetMinSize(FromDIP(wxSize(320, 240)));
     }
 
-    root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
+    // No toque o painel ocupa a largura toda: os controles ficam com o espaço.
+    root->Add(m_controls_host, TouchLayout() ? 1 : 0, wxEXPAND | wxALL, 8);
     root->Add(m_marks_side, 0, wxEXPAND | wxTOP | wxBOTTOM | wxRIGHT, 8);
     root->Show(m_marks_side, false);
     SetSizer(root);
@@ -818,6 +822,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     m_toggle_marks->Bind(wxEVT_BUTTON, &NavToolsPanel::OnToggleMarks, this);
     if (m_center_here) {
         m_center_here->Bind(wxEVT_BUTTON, &NavToolsPanel::OnCenterHere, this);
+    }
+    if (m_close) {
+        m_close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Close(); });
     }
     m_delete_all->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDeleteAll, this);
     m_bearing->SetOnChange([this] { PublishBearing(); });
@@ -1120,36 +1127,90 @@ wxRect NavToolsWorkArea(const wxWindow* window) {
     return wxDisplay(index).GetClientArea();
 }
 
+// Android e tablet: painel na largura toda, preso embaixo da carta, com no
+// máximo metade da altura; o conteúdo rola. Rótulos longos quebram linha.
 void NavToolsPanel::KeepInsideWorkArea() {
     if (!TouchLayout()) {
         return;
     }
-    const wxRect area = NavToolsWorkArea(this);
-    const int margin = FromDIP(8);
-    const int max_w = std::max(FromDIP(160), area.GetWidth() - margin * 2);
-    const int max_h = std::max(FromDIP(160), area.GetHeight() - margin * 2);
-    wxSize size = GetBestSize();
-    if (size.x < 1) {
-        size = GetSize();
+    const double ui = m_host ? m_host->UiScale() : 1.0;
+    wxRect area = NavToolsWorkArea(this);
+    if (wxWindow* parent = GetParent()) {
+        const wxRect canvas = parent->GetScreenRect();
+        if (canvas.GetWidth() > 0 && canvas.GetHeight() > 0) {
+            const wxRect inside = area.Intersect(canvas);
+            if (inside.GetWidth() > 0 && inside.GetHeight() > 0) {
+                area = inside;
+            }
+        }
     }
-    if (size.x > max_w) {
-        size.x = max_w;
+    const wxBoxSizer* box = dynamic_cast<wxBoxSizer*>(GetSizer());
+    const bool beside = m_marks_open && box && box->GetOrientation() == wxHORIZONTAL;
+    int controls_width = area.GetWidth() - 16;
+    if (beside && m_marks_side) {
+        controls_width -= m_marks_side->GetMinSize().GetWidth() + 8;
     }
-    if (size.y > max_h) {
-        size.y = max_h;
+    const int box_width = m_together ? m_together->GetBestSize().GetWidth() : 0;
+    const int scrollbar = navtools::ScalePx(16, ui);
+    WrapTouchLabels(std::max(navtools::ScalePx(80, ui), controls_width - box_width - 6 - scrollbar));
+    if (m_controls) {
+        m_controls->InvalidateBestSize();
     }
-    SetSize(size);
-    SetMinSize(wxSize(std::min(size.x, max_w), std::min(FromDIP(180), max_h)));
-    wxPoint pos = GetPosition();
-    const int right_limit = std::max(area.GetLeft(), area.GetRight() - size.x);
-    const int bottom_limit = std::max(area.GetTop(), area.GetBottom() - size.y);
-    pos.x = std::clamp(pos.x, area.GetLeft(), right_limit);
-    pos.y = std::clamp(pos.y, area.GetTop(), bottom_limit);
-    SetPosition(pos);
+
+    int content = (m_controls ? m_controls->GetBestSize().GetHeight() : 0) + 16;
+    if (m_marks_open && m_marks_side) {
+        const int marks = m_marks_side->GetBestSize().GetHeight() + 16;
+        content = beside ? std::max(content, marks) : content + marks;
+    }
+    const navtools::PxRect sheet = navtools::BottomSheetRect(
+        navtools::PxRect{area.GetX(), area.GetY(), area.GetWidth(), area.GetHeight()}, content, 0.5,
+        navtools::ScalePx(180, ui));
+    if (sheet.width <= 0 || sheet.height <= 0) {
+        return;
+    }
+    SetMinSize(wxDefaultSize);
+    SetSize(sheet.x, sheet.y, sheet.width, sheet.height);
     if (m_controls_scroll) {
         m_controls_scroll->FitInside();
     }
     Layout();
+}
+
+wxCheckBox* NavToolsPanel::AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap) {
+    if (!TouchLayout()) {
+        auto* box = new wxCheckBox(parent, wxID_ANY, label);
+        sizer->Add(box, 0, wxBOTTOM, bottom_gap);
+        return box;
+    }
+    // O wxQt não quebra o rótulo do wxCheckBox: no toque o texto vai num
+    // wxStaticText que quebra linha, e tocar nele também marca a caixa.
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    auto* box = new wxCheckBox(parent, wxID_ANY, wxEmptyString);
+    auto* text = new wxStaticText(parent, wxID_ANY, label);
+    row->Add(box, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+    row->Add(text, 1, wxALIGN_CENTER_VERTICAL);
+    sizer->Add(row, 0, wxEXPAND | wxBOTTOM, bottom_gap);
+    text->Bind(wxEVT_LEFT_UP, [box](wxMouseEvent&) {
+        if (!box->IsEnabled()) {
+            return;
+        }
+        box->SetValue(!box->GetValue());
+        wxCommandEvent changed(wxEVT_CHECKBOX, box->GetId());
+        changed.SetEventObject(box);
+        changed.SetInt(box->GetValue() ? 1 : 0);
+        box->GetEventHandler()->ProcessEvent(changed);
+    });
+    m_touch_labels.emplace_back(text, label);
+    return box;
+}
+
+void NavToolsPanel::WrapTouchLabels(int width) {
+    for (auto& entry : m_touch_labels) {
+        entry.first->SetLabel(entry.second);
+        if (width > 0) {
+            entry.first->Wrap(width);
+        }
+    }
 }
 
 void NavToolsPanel::ApplyTouchMarksLayout() {
@@ -1172,11 +1233,12 @@ void NavToolsPanel::ApplyTouchMarksLayout() {
             current->Detach(m_marks_side);
         }
         auto* root = new wxBoxSizer(orient);
+        // Os controles rolam: ficam com o espaço que sobrar, nos dois sentidos.
         if (below) {
-            root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
+            root->Add(m_controls_host, 1, wxEXPAND | wxALL, 8);
             root->Add(m_marks_side, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
         } else {
-            root->Add(m_controls_host, 0, wxEXPAND | wxALL, 8);
+            root->Add(m_controls_host, 1, wxEXPAND | wxALL, 8);
             root->Add(m_marks_side, 0, wxEXPAND | wxTOP | wxBOTTOM | wxRIGHT, 8);
         }
         SetSizer(root, true);

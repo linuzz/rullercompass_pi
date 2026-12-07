@@ -1,3 +1,4 @@
+#include "display_scale.h"
 #include "erbl_icon.h"
 #include "label_texture.h"
 #include "mode_button_layout.h"
@@ -2264,6 +2265,59 @@ void TestTouchLayout() {
     EXPECT(navtools::DecideTouchPlace(true, true, true) == navtools::TouchPlaceDecision::Place);
 }
 
+void TestDisplayScale() {
+    // SM-S938B: 1080 px em 60 mm (log do OpenCPN) -> ~4,76x o desktop a 96 dpi.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, 60.0), (1080.0 / 60.0) / (96.0 / 25.4), 1e-9);
+    // Tela do desktop a 96 dpi: escala 1. Telas menos densas não encolhem.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1920, 1920.0 / (96.0 / 25.4)), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1024, 400.0), 1.0, 1e-9);
+    // Dados ruins voltam a 1; densidade absurda fica no teto.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(0, 60.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, 0.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, -5.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, std::numeric_limits<double>::quiet_NaN()), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(100000, 10.0), navtools::kMaxTouchScale, 1e-9);
+
+    // Dimensões: a largura atual vale quando a densidade é plausível (3 a 30 px/mm).
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(1080, 1963, 60.96), navtools::TouchScaleFromDisplay(1080, 60.96), 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(2340, 1080, 128.0), navtools::TouchScaleFromDisplay(2340, 128.0), 1e-9);
+    // Paisagem com a largura física de retrato: 2340/60 = 39 px/mm, cai para o lado menor.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(2340, 1080, 60.96), navtools::TouchScaleFromDisplay(1080, 60.96), 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(0, 1080, 60.0), 1.0, 1e-9);
+
+    EXPECT(navtools::ScalePx(8, 1.0) == 8);
+    EXPECT(navtools::ScalePx(8, 4.76) == 38);
+    EXPECT(navtools::ScalePx(1, 0.1) == 1);
+    EXPECT(navtools::ScalePx(-8, 2.0) == -16);
+    EXPECT(navtools::ScalePx(0, 4.0) == 0);
+    EXPECT(navtools::ScalePx(3, std::numeric_limits<double>::quiet_NaN()) == 3);
+    EXPECT_NEAR(navtools::ScalePxF(2.f, 2.5), 5.0, 1e-6);
+
+    // Rótulos: a mesma separação do desktop, em tamanho de tela do aparelho.
+    const navtools::LabelExtent one = navtools::EstimateLabelExtent("0.23 NM");
+    const navtools::LabelExtent four = navtools::EstimateLabelExtent("0.23 NM", 4.0);
+    EXPECT_NEAR(four.width, one.width * 4.0, 1e-9);
+    EXPECT_NEAR(four.height, one.height * 4.0, 1e-9);
+    EXPECT_NEAR(navtools::EstimateLabelExtent("0.23 NM", -1.0).width, one.width, 1e-9);
+    const navtools::HitThresholds hit = navtools::ScaledHit(4.0);
+    EXPECT_NEAR(hit.ruler_px, 32.0, 1e-9);
+    EXPECT_NEAR(hit.center_px, 56.0, 1e-9);
+    EXPECT_NEAR(navtools::ScaledHit(0.0).ring_px, navtools::kDefaultHit.ring_px, 1e-9);
+
+    // Painel embaixo: largura toda, no máximo metade da altura, preso na base.
+    const navtools::PxRect phone{0, 120, 1080, 1840};
+    const navtools::PxRect tall = navtools::BottomSheetRect(phone, 3000, 0.5, 400);
+    EXPECT(tall.x == 0 && tall.width == 1080 && tall.height == 920 && tall.Bottom() == phone.Bottom());
+    const navtools::PxRect small = navtools::BottomSheetRect(phone, 200, 0.5, 400);
+    EXPECT(small.height == 400 && small.Bottom() == phone.Bottom());
+    const navtools::PxRect fits = navtools::BottomSheetRect(phone, 700, 0.5, 400);
+    EXPECT(fits.height == 700 && fits.y == phone.Bottom() - 700);
+    const navtools::PxRect landscape{0, 100, 2200, 980};
+    const navtools::PxRect side = navtools::BottomSheetRect(landscape, 3000, 0.5, 600);
+    EXPECT(side.width == 2200 && side.height == 490);
+    EXPECT(navtools::BottomSheetRect(navtools::PxRect{0, 0, 0, 0}, 100, 0.5, 10).width == 0);
+}
+
 int RunPencilTests();
 
 int main() {
@@ -2288,6 +2342,7 @@ int main() {
     TestModeButtonAndErblIcon();
     TestDisplayedDecimalPoint();
     TestTouchLayout();
+    TestDisplayScale();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

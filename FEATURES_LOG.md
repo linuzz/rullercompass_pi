@@ -44,6 +44,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Entrada rápida da ERBL: o botão **New ERBL** (**Nova ERBL**) liga a EBL e o VRM e leva o foco do **Radius (NM)** para a **True bearing (°)**. Ver [entrada rápida](#erbl-rapida).
 - Tarballs Linux do Plugin Manager, instaláveis por **Opções → Plugins → Importar plugin**: Ubuntu 24.04 (`ubuntu-x86_64` / `24.04` / `x86_64`) e Flatpak oficial (`flatpak-x86_64` / `25.08` / `x86_64`). Ver [Linux, fase 1](#linux-fase1).
 - Suporte ao Android em tablet e celular: desenho do overlay em OpenGL ES 2, painel que cabe na tela e aceita toque para **Centralizar ERBL aqui**, e tarball `android-arm64` / `16` / `arm64`. O desktop registrado acima não muda. Ver [Android, fase 2](#android-fase2).
+- Apresentação no Android (celular e tablet, retrato e paisagem): painel na largura toda, embaixo da carta, com no máximo metade da altura, rolagem, rótulos que quebram linha e botão **Close** (**Fechar**); rótulos, traços, cruz e tolerâncias do toque no tamanho físico do desktop. O desktop não muda. Ver [Android, apresentação](#android-apresentacao).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 
 ## Histórico
@@ -478,6 +479,19 @@ Gerenciador e persistência, como na seção anterior:
 - A validação de tarball confere também o ELF aarch64. O job **Tarball Android arm64** compila, valida e sobe o artefato. Os jobs **DLL Win32 e testes**, **Testes e plugin .so** e **Tarball Flatpak** continuam. A release `latest` e as tags `v*` publicam o tarball Android junto com Windows e Linux. Em pull request a release não muda.
 - A instalação no Android é **Opções → Plugins → Importar plugin**. No OpenCPN 5.14 Android, se os botões de importação não aparecerem, `CatalogExpert=1` em `opencpn.conf` os mostra.
 - **Correção de defeito, não modificação** (relatada pelo Linus em 2026-12-07): ativar o plugin no OpenCPN 5.14.2 Android fechava o OpenCPN. O item **Center ERBL here** era criado em `Init()` com pai nulo, e o `wxMenuItem` do `wxQt` 3.1.0 cria o `QAction` com `parent->GetHandle()`. O item passa a ter um `wxMenu` como pai, que vive enquanto o processo viver. Texto e efeito do menu não mudam. A versão sobe para `1.0.12`, para o Plugin Manager tratar o pacote corrigido como atualização. `tests/test_menu_parent.py` falha se algum `wxMenuItem` voltar a ter pai nulo, e roda no CI antes do build Android.
+
+<a id="android-apresentacao"></a>
+
+### Android, apresentação — celular e tablet
+
+**Estado:** em vigor. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
+
+**Pedido** (Linus, 2026-12-07, com captura do SM-S938B): "We need to improve the presentation on android", com painel embaixo na largura toda, celular em retrato e paisagem e também tablet (sem teste em tablet por enquanto).
+
+- Escala da tela: no Android, os tamanhos em pixel pensados para o desktop a 96 dpi são multiplicados pela densidade da tela, calculada pela largura em pixels e pela largura física que o OpenCPN mede (`PlugInGetDisplaySizeMM`). No SM-S938B fica perto de 4,7. Se a densidade não for plausível na largura atual, usa o lado menor da tela.
+- Painel: largura toda da carta, preso embaixo, com no máximo metade da altura e pelo menos uma altura mínima. O conteúdo rola. Os rótulos das caixas de marcar quebram linha, e tocar no texto também marca a caixa. O botão **Close** (**Fechar**) no topo fecha o painel, porque a janela do Android não tem barra de título.
+- Rótulos da carta: a caixinha mede a tinta que o texto realmente ocupa, para o texto não sair cortado; folga, deslocamentos e a separação entre o rótulo da régua (EBL) e o do compasso (VRM) seguem a escala, para não se sobreporem.
+- Traços, cruz do centro, marcações a lápis e retângulo de seleção seguem a escala. As tolerâncias do dedo (pegar a linha, o círculo e o centro, o snap, o arraste da seleção e o hover das marcações) também. O clique de seleção mede 2 cm de raio na tela do aparelho.
 
 <a id="este-log"></a>
 

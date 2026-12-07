@@ -1,5 +1,6 @@
 #include "navtools_pi.h"
 
+#include "display_scale.h"
 #include "erbl_icon.h"
 #include "overlay_draw.h"
 #include "panel_layout.h"
@@ -358,15 +359,15 @@ bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
     bool drew = false;
     const navtools::PencilDraw pencil = MakePencil(*viewport);
     if (!pencil.empty()) {
-        navtools::DrawPencilDC(dc, pencil, SchemeFrom(m_scheme), LabelFont());
+        navtools::DrawPencilDC(dc, pencil, SchemeFrom(m_scheme), LabelFont(), UiScale());
         drew = true;
     }
     if (m_ruler_enabled || m_compass_enabled) {
-        navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont());
+        navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), UiScale());
         drew = true;
     }
     if (m_area_preview) {
-        navtools::DrawSelectionBoxDC(dc, m_area_rect, SchemeFrom(m_scheme));
+        navtools::DrawSelectionBoxDC(dc, m_area_rect, SchemeFrom(m_scheme), UiScale());
         drew = true;
     }
     return drew;
@@ -380,15 +381,18 @@ bool navtools_pi::RenderGLOverlay(wxGLContext*, PlugIn_ViewPort* viewport) {
     bool drew = false;
     const navtools::PencilDraw pencil = MakePencil(*viewport);
     if (!pencil.empty()) {
-        navtools::DrawPencilGL(pencil, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        navtools::DrawPencilGL(pencil, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height,
+                               UiScale());
         drew = true;
     }
     if (m_ruler_enabled || m_compass_enabled) {
-        navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width,
+                                viewport->pix_height, UiScale());
         drew = true;
     }
     if (m_area_preview) {
-        navtools::DrawSelectionBoxGL(m_area_rect, SchemeFrom(m_scheme), viewport->pix_width, viewport->pix_height);
+        navtools::DrawSelectionBoxGL(m_area_rect, SchemeFrom(m_scheme), viewport->pix_width, viewport->pix_height,
+                                     UiScale());
         drew = true;
     }
     return drew;
@@ -477,7 +481,7 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
             CancelDrag(true);
         }
         navtools::OverlayModel model = MakeModel(*viewport);
-        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse);
+        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse, navtools::ScaledHit(UiScale()));
         if (hit == navtools::DragTarget::None) {
             return false;
         }
@@ -1205,6 +1209,7 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
     frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
     frame.view_scale_ppm = viewport.view_scale_ppm;
     frame.rotation_rad = viewport.rotation;
+    frame.ui_scale = UiScale();
 
     PlugIn_ViewPort copy = viewport;
     // GetDoubleCanvasPixLL projeta a âncora da régua sem arredondar para wxPoint.
@@ -1275,7 +1280,25 @@ double navtools_pi::ClickRadiusPx() const {
         ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
     }
 #endif
+#if defined(__OCPN__ANDROID__)
+    // Sem PPI no wxQt: a densidade vem da escala da tela (96 dpi vezes a escala).
+    ppi = 96.0 * UiScale();
+    scale = 1.0;
+#endif
     return navtools::PencilClickRadiusPx(ppi, scale);
+}
+
+// Desktop: 1, para nada mudar. Android: tamanho físico do desktop a 96 dpi,
+// pela largura em pixels e em milímetros que o OpenCPN mede da tela.
+double navtools_pi::UiScale() const {
+#if defined(__OCPN__ANDROID__)
+    int width_px = 0;
+    int height_px = 0;
+    wxDisplaySize(&width_px, &height_px);
+    return navtools::TouchScaleFromDisplayDims(width_px, height_px, PlugInGetDisplaySizeMM());
+#else
+    return 1.0;
+#endif
 }
 
 void navtools_pi::CommitAreaSelection(bool circle, navtools::Vec2 point, navtools::RectD rect) {
@@ -1329,9 +1352,11 @@ void navtools_pi::UpdatePencilHover(const wxMouseEvent& event) {
     frame.bounds = {0, 0, static_cast<double>(viewport->pix_width), static_cast<double>(viewport->pix_height)};
     frame.view_scale_ppm = viewport->view_scale_ppm;
     frame.rotation_rad = viewport->rotation;
+    frame.ui_scale = UiScale();
     PlugIn_ViewPort copy = *viewport;
     const navtools::PencilHit hit = navtools::HitTestPencilMarks(
-        m_pencil_marks, mouse, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
+        m_pencil_marks, mouse, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); },
+        navtools::kPencilHoverPx * UiScale());
     const bool moved = std::hypot(mouse.x - m_hover_px.x, mouse.y - m_hover_px.y) > 1.0;
     if (hit.hit == m_hover_on && hit.text == m_hover_text && hit.id == m_hover_id && !(hit.hit && moved)) {
         return;
@@ -1361,7 +1386,8 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     }
     if (event.LeftDown() || event.LeftDClick()) {
         const navtools::AreaUpdate update =
-            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse);
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse,
+                                         navtools::kAreaDragSlopPx * UiScale());
         m_area = update.gesture;
         m_area_preview = false;
         wxWindow* canvas = Canvas();
@@ -1373,7 +1399,8 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     }
     if (m_area.phase == navtools::AreaPhase::Down && (event.Dragging() || event.LeftIsDown())) {
         const navtools::AreaUpdate update =
-            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse);
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse,
+                                         navtools::kAreaDragSlopPx * UiScale());
         m_area = update.gesture;
         m_area_preview = update.preview;
         if (update.preview) {
@@ -1383,7 +1410,8 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
         return true;
     }
     if (event.LeftUp() && m_area.phase == navtools::AreaPhase::Down) {
-        const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse);
+        const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse,
+                                                                                 navtools::kAreaDragSlopPx * UiScale());
         m_area = update.gesture;
         m_area_preview = false;
         ReleaseAreaCapture();
@@ -1417,6 +1445,7 @@ navtools::PencilDraw navtools_pi::MakePencil(const PlugIn_ViewPort& viewport) co
     frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
     frame.view_scale_ppm = viewport.view_scale_ppm;
     frame.rotation_rad = viewport.rotation;
+    frame.ui_scale = UiScale();
     PlugIn_ViewPort copy = viewport;
     navtools::PencilDraw draw = navtools::ProjectPencilMarks(m_pencil_marks, frame, [&copy](navtools::LatLon point) {
         return ProjectLatLon(&copy, point);
@@ -1438,11 +1467,11 @@ navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
     };
     if (target == navtools::DragTarget::Ruler) {
         return navtools::SnapRulerToCompass(proposed, m_bearing_deg, m_compass_center, m_radius_nm, project, unproject,
-                                            viewport.rotation);
+                                            viewport.rotation, navtools::kSnapThresholdPx * UiScale());
     }
     if (target == navtools::DragTarget::CompassCenter) {
         return navtools::SnapCompassToRuler(proposed, m_radius_nm, m_ruler_anchor, m_bearing_deg, project, unproject,
-                                            viewport.rotation);
+                                            viewport.rotation, navtools::kSnapThresholdPx * UiScale());
     }
     return proposed;
 }

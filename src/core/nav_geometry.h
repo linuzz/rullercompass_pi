@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 // Geometria náutica sem dependência de wxWidgets ou do OpenCPN.
 // A régua é uma loxodromia (marcação verdadeira constante, reta na Mercator).
 // O compasso é um círculo geodésico sobre a esfera em que 1' de latitude = 1 NM.
@@ -48,6 +50,9 @@ struct ViewFrame {
     RectD bounds;
     double view_scale_ppm = 0;  // pixels por metro, como PlugIn_ViewPort::view_scale_ppm
     double rotation_rad = 0;    // rotação da carta, convenção do OpenCPN (ver ScreenDirection)
+    // Tamanhos de tela (rótulos, folgas, deslocamentos) multiplicados por isto.
+    // 1 no desktop; no Android, a densidade da tela (ver display_scale.h).
+    double ui_scale = 1.0;
 };
 
 // Marcação em [0, 360). Valores não finitos viram 0.
@@ -128,7 +133,8 @@ struct LabelExtent {
     double height = 0;
 };
 
-LabelExtent EstimateLabelExtent(const std::string& text);
+// `scale` multiplica a caixinha estimada para o desktop (1 no desktop).
+LabelExtent EstimateLabelExtent(const std::string& text, double scale = 1.0);
 
 // `gap_px` é a folga mínima entre as caixinhas.
 bool LabelBoxesOverlap(Vec2 origin_a, LabelExtent extent_a, Vec2 origin_b, LabelExtent extent_b, double gap_px = 0);
@@ -145,6 +151,12 @@ struct HitThresholds {
 };
 
 inline constexpr HitThresholds kDefaultHit{};
+
+// Tolerâncias do dedo no Android: as do desktop vezes a escala da tela.
+inline HitThresholds ScaledHit(double scale) {
+    const double s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+    return HitThresholds{kDefaultHit.ruler_px * s, kDefaultHit.center_px * s, kDefaultHit.ring_px * s};
+}
 
 struct OverlayModel {
     bool ruler_visible = false;

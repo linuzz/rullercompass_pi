@@ -6,6 +6,9 @@ msgstr "Project-Id-Version: navtools_pi 1.0.12\nReport-Msgid-Bugs-To: \nPOT-Crea
 msgid "Center ERBL here"
 msgstr "Centralizar ERBL aqui"
 
+msgid "Close"
+msgstr "Fechar"
+
 msgid "NavTools"
 msgstr "NavTools"
 

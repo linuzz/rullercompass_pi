@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <wx/frame.h>
@@ -57,6 +58,8 @@ public:
     // No Android, o painel arma o próximo toque na carta. No desktop o botão
     // não existe e isto não é chamado; o menu de contexto continua o caminho.
     virtual void OnCenterErblTouch(bool armed) = 0;
+    // Escala de tamanho da tela (1 no desktop; densidade no Android).
+    virtual double UiScale() const { return 1.0; }
 };
 
 class NavToolsPanel : public wxFrame {
@@ -100,6 +103,8 @@ private:
     void OnPencilDeleteAll(wxCommandEvent& event);
     void OnCenterHere(wxCommandEvent& event);
     void ApplyTouchMarksLayout();
+    wxCheckBox* AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap);
+    void WrapTouchLabels(int width);
     void RebuildPencilList();
     void ApplyPencilList(const std::vector<PencilListEntry>& entries);
     const std::string* PencilIdOf(wxWindow* window) const;
@@ -125,6 +130,8 @@ private:
     wxButton* m_quick = nullptr;
     wxButton* m_toggle_marks = nullptr;
     wxButton* m_center_here = nullptr;
+    wxButton* m_close = nullptr;
+    std::vector<std::pair<wxStaticText*, wxString>> m_touch_labels;
     wxWindow* m_controls_host = nullptr;
     wxScrolledWindow* m_controls_scroll = nullptr;
     wxPanel* m_controls = nullptr;

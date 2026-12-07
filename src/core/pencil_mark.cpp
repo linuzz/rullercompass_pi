@@ -325,6 +325,11 @@ void AppendSegment(std::vector<ScreenPolyline>& destination, LatLon a, LatLon b,
     AppendProjected(destination, samples, view, project, false);
 }
 
+// Tamanhos de tela do desktop vezes a escala do aparelho (1 no desktop).
+double UiScaleOf(const ViewFrame& view) {
+    return std::isfinite(view.ui_scale) && view.ui_scale > 0.0 ? view.ui_scale : 1.0;
+}
+
 void ProjectInfinite(PencilDraw& draw, const PencilGeometry& geometry, const ViewFrame& view, const Projector& project) {
     if (!project) {
         return;
@@ -352,13 +357,13 @@ void ProjectInfinite(PencilDraw& draw, const PencilGeometry& geometry, const Vie
         return;
     }
     if (t1 <= 1e-6) {
-        for (ScreenPolyline& piece : DashPolyline({from, to}, kPencilDashPx, kPencilGapPx)) {
+        for (ScreenPolyline& piece : DashPolyline({from, to}, kPencilDashPx * UiScaleOf(view), kPencilGapPx * UiScaleOf(view))) {
             draw.dashed.push_back(std::move(piece));
         }
         return;
     }
     push(draw.solid, anchor, to);
-    for (ScreenPolyline& piece : DashPolyline({anchor, from}, kPencilDashPx, kPencilGapPx)) {
+    for (ScreenPolyline& piece : DashPolyline({anchor, from}, kPencilDashPx * UiScaleOf(view), kPencilGapPx * UiScaleOf(view))) {
         draw.dashed.push_back(std::move(piece));
     }
 }
@@ -1012,7 +1017,7 @@ PencilDraw ProjectPencilMarks(const std::vector<PencilMark>& marks,
             std::vector<ScreenPolyline> back;
             AppendSegment(back, geometry.foot, geometry.back_end, view, project);
             for (const ScreenPolyline& part : back) {
-                for (ScreenPolyline& piece : DashPolyline(part.points, kPencilDashPx, kPencilGapPx)) {
+                for (ScreenPolyline& piece : DashPolyline(part.points, kPencilDashPx * UiScaleOf(view), kPencilGapPx * UiScaleOf(view))) {
                     dashed.push_back(std::move(piece));
                 }
             }
@@ -1076,9 +1081,10 @@ PencilHit HitTestPencilMarks(const std::vector<PencilMark>& marks,
 }
 
 PencilDrawLabel HoverLabelFor(Vec2 mouse, const std::string& text, const ViewFrame& view) {
-    Vec2 origin{mouse.x + 14.0, mouse.y - 28.0};
-    const LabelExtent extent = EstimateLabelExtent(text);
-    constexpr double kMargin = 4.0;
+    const double ui = UiScaleOf(view);
+    Vec2 origin{mouse.x + 14.0 * ui, mouse.y - 28.0 * ui};
+    const LabelExtent extent = EstimateLabelExtent(text, ui);
+    const double kMargin = 4.0 * ui;
     if (view.bounds.Width() > extent.width + kMargin * 2.0 && view.bounds.Height() > extent.height + kMargin * 2.0) {
         origin.x = std::clamp(origin.x, view.bounds.xmin + kMargin, view.bounds.xmax - kMargin - extent.width);
         origin.y = std::clamp(origin.y, view.bounds.ymin + kMargin, view.bounds.ymax - kMargin - extent.height);
