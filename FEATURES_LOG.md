@@ -484,7 +484,7 @@ Gerenciador e persistência, como na seção anterior:
 
 ### Android, apresentação — celular e tablet
 
-**Estado:** em vigor. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
+**Estado:** em vigor. Versão `1.0.13`. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
 
 **Pedido** (Linus, 2026-12-07, com captura do SM-S938B): "We need to improve the presentation on android", com painel embaixo na largura toda, celular em retrato e paisagem e também tablet (sem teste em tablet por enquanto).
 
