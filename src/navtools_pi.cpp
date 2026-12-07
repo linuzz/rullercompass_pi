@@ -264,7 +264,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 11; }
+int navtools_pi::GetPlugInVersionPatch() { return 12; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
