@@ -195,7 +195,7 @@ o `.so`. Para só a geometria, use `-DNAVTOOLS_BUILD_PLUGIN=OFF`.
 
 O tarball do Plugin Manager sai com `cmake --build build --target package_plugin`.
 No Ubuntu 24.04 o nome é
-`navtools_pi-1.0.17_ubuntu-x86_64-24.04-x86_64.tar.gz`. O `metadata.xml`
+`navtools_pi-1.0.18_ubuntu-x86_64-24.04-x86_64.tar.gz`. O `metadata.xml`
 dentro dele fica em UTF-8, com `<target>ubuntu-x86_64</target>`,
 `<target-version>24.04</target-version>` e `<target-arch>x86_64</target-arch>`.
 O OpenCPN 5.12 grava esse alvo como `ubuntu-` mais a arquitetura; o infixo
@@ -258,7 +258,7 @@ tem de listar `wxmsw32u_core_vc14x.dll`, `wxbase32u_vc14x.dll` e
 Saídas:
 
 - `build\Release\navtools_pi.dll`
-- `build\navtools_pi-1.0.17_msvc-wx32-10-x86.tar.gz`
+- `build\navtools_pi-1.0.18_msvc-wx32-10-x86.tar.gz`
 - `build\metadata.xml`
 
 O GitHub Actions (`.github/workflows/build-windows.yml`) faz esse build no
@@ -289,11 +289,11 @@ Se já houve uma tentativa com a DLL x64 antiga, feche o OpenCPN e apague
 `%LOCALAPPDATA%\opencpn\plugins\`. Uma falha de carga marca o nome do
 arquivo como não carregável até o OpenCPN ser fechado; a DLL x64 que
 ficar no disco volta a falhar e bloqueia também a DLL nova na mesma
-sessão. A versão deste pacote é `1.0.17`, para o gerenciador tratar a
+sessão. A versão deste pacote é `1.0.18`, para o gerenciador tratar a
 troca como atualização em relação à `1.0.12`.
 
 1. Abra **Opções → Plugins → Importar plugin**.
-2. Escolha `navtools_pi-1.0.17_msvc-wx32-10-x86.tar.gz`.
+2. Escolha `navtools_pi-1.0.18_msvc-wx32-10-x86.tar.gz`.
 3. Ative **NavTools** na lista e reinicie o OpenCPN se o botão não aparecer.
 4. Use o botão da barra para abrir o painel.
 
@@ -320,11 +320,11 @@ em **Opções → Plugins → Importar plugin**. Ative **NavTools** e reinicie
 se o botão não aparecer.
 
 **Ubuntu 24.04**, OpenCPN nativo com wxWidgets 3.2. O pacote é
-`navtools_pi-1.0.17_ubuntu-x86_64-24.04-x86_64.tar.gz`. O metadata declara
+`navtools_pi-1.0.18_ubuntu-x86_64-24.04-x86_64.tar.gz`. O metadata declara
 alvo `ubuntu-x86_64`, versão `24.04` e arquitetura `x86_64`, em UTF-8.
 
 **Flatpak.** O pacote é
-`navtools_pi-1.0.17_flatpak-x86_64-25.08-x86_64.tar.gz`, para o
+`navtools_pi-1.0.18_flatpak-x86_64-25.08-x86_64.tar.gz`, para o
 `org.opencpn.OpenCPN` do Flathub na runtime
 `org.freedesktop.Platform` 25.08. Guarde o arquivo numa pasta da sua
 conta (a pasta pessoal serve). O sandbox do Flatpak não enxerga `/tmp`.
@@ -339,7 +339,7 @@ barra em `share/opencpn/plugins/navtools_pi/data/` e os catálogos
 
 Tablet e celular arm64, OpenCPN 5.14. Baixe na aba
 [Releases](https://github.com/linuzz/rullercompass_pi/releases) o pacote
-`navtools_pi-1.0.17_android-arm64-16-arm64.tar.gz` e copie para o aparelho.
+`navtools_pi-1.0.18_android-arm64-16-arm64.tar.gz` e copie para o aparelho.
 
 1. Abra **Opções → Plugins → Importar plugin**.
 2. Escolha o tarball, ative **NavTools** e reinicie o OpenCPN se o botão

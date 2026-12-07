@@ -1,7 +1,7 @@
 # Portuguese (Brazil) translation for navtools_pi.
 #
 msgid ""
-msgstr "Project-Id-Version: navtools_pi 1.0.17\nReport-Msgid-Bugs-To: \nPOT-Creation-Date: 2026-12-03 00:00+0000\nPO-Revision-Date: 2026-12-03 00:00+0000\nLast-Translator: NavTools\nLanguage-Team: Portuguese (Brazil)\nLanguage: pt_BR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n > 1);\n"
+msgstr "Project-Id-Version: navtools_pi 1.0.18\nReport-Msgid-Bugs-To: \nPOT-Creation-Date: 2026-12-03 00:00+0000\nPO-Revision-Date: 2026-12-03 00:00+0000\nLast-Translator: NavTools\nLanguage-Team: Portuguese (Brazil)\nLanguage: pt_BR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n > 1);\n"
 
 msgid "Center ERBL here"
 msgstr "Centralizar ERBL aqui"

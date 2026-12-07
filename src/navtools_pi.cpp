@@ -219,17 +219,34 @@ public:
         if (!m_dragging || !m_dragging()) {
             return Event_Skip;
         }
-        if (m_logged < 20) {
-            ++m_logged;
-            wxLogMessage("navtools gesture: %s blocked while dragging", type == wxEVT_USER_FIRST ? "pan" : "pinch");
-        }
+        // Contado aqui e registrado numa linha só, no fim do arrasto.
+        ++m_blocked;
         return Event_Processed;
     }
 
+    int TakeBlocked() { return std::exchange(m_blocked, 0); }
+
 private:
     std::function<bool()> m_dragging;
-    int m_logged = 0;
+    int m_blocked = 0;
 };
+
+const char* DragName(navtools::DragTarget target) {
+    switch (target) {
+    case navtools::DragTarget::Ruler:
+        return "line";
+    case navtools::DragTarget::CompassCenter:
+        return "centre";
+    case navtools::DragTarget::CompassRing:
+        return "circle";
+    default:
+        return "none";
+    }
+}
+
+// Android: começo e fim de cada arrasto no opencpn.log, para comparar com a
+// gravação da tela. No máximo 400 linhas.
+int g_drag_log_left = 400;
 
 void CaptureForDrag(wxWindow* window) {
     if (!kTouchInput && window && !window->HasCapture()) {
@@ -340,7 +357,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 17; }
+int navtools_pi::GetPlugInVersionPatch() { return 18; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -561,6 +578,10 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
             return false;
         }
         m_drag = hit;
+        if (kTouchInput && g_drag_log_left > 0) {
+            --g_drag_log_left;
+            wxLogMessage("navtools drag: %s started at %d,%d", DragName(hit), event.GetX(), event.GetY());
+        }
         m_grab_px = mouse;
         m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
         m_grab_anchor_px = ProjectLatLon(const_cast<PlugIn_ViewPort*>(viewport), m_grab_ll);
@@ -1562,7 +1583,14 @@ void navtools_pi::CancelDrag(bool save) {
     if (m_drag == navtools::DragTarget::None) {
         return;
     }
+    const navtools::DragTarget ended = m_drag;
     m_drag = navtools::DragTarget::None;
+    if (kTouchInput && g_drag_log_left > 0) {
+        --g_drag_log_left;
+        const int blocked = m_gesture_block ? static_cast<ChartGestureBlock*>(m_gesture_block.get())->TakeBlocked() : 0;
+        wxLogMessage("navtools drag: %s ended, bearing %.1f radius %.2f, chart pan blocked %d", DragName(ended),
+                     m_bearing_deg, m_radius_nm, blocked);
+    }
     wxWindow* canvas = Canvas();
     if (canvas && canvas->HasCapture()) {
         canvas->ReleaseMouse();
