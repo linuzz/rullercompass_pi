@@ -38,10 +38,19 @@
 #include <QtCore/QString>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QInputMethod>
-#include <QtWidgets/QAbstractScrollArea>
 #include <QtWidgets/QLineEdit>
-#include <QtWidgets/QScroller>
 #include <QtWidgets/QWidget>
+
+// O OCPNAndroidCommon não traz qtbase/src/widgets/util, onde mora o
+// qscroller.h, mas o libQt5Widgets.so dele exporta
+// QScroller::grabGesture(QObject*, QScroller::ScrollerGestureType)
+// (_ZN9QScroller11grabGestureEP7QObjectNS_19ScrollerGestureTypeE). Só esta
+// função é usada; a declaração e a ordem do enum são as do Qt 5.
+class QScroller {
+public:
+    enum ScrollerGestureType { TouchGesture, LeftMouseButtonGesture, RightMouseButtonGesture, MiddleMouseButtonGesture };
+    static Qt::GestureType grabGesture(QObject* target, ScrollerGestureType gestureType = TouchGesture);
+};
 #endif
 
 // O wxQt 3.1.0 do OpenCPN Android não tem FromDIP. No wx 3.2 do desktop
