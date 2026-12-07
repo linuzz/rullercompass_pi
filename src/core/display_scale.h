@@ -82,7 +82,7 @@ inline int TouchPxInt(double mm, double scale) {
 // Tamanhos dos controles do painel no toque (Android e tablet).
 constexpr double kTouchCheckMm = 5.0;
 constexpr double kTouchButtonMm = 9.0;
-constexpr double kTouchScrollBarMm = 4.0;
+constexpr double kTouchScrollBarMm = 8.0;
 constexpr double kTouchFieldMm = 18.0;
 
 struct TouchSizes {

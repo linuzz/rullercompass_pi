@@ -5,10 +5,11 @@
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
-#include "touch_scroll.h"
+#include "touch_input.h"
 
 #include <clocale>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <locale>
@@ -2347,7 +2348,7 @@ void TestTouchSizes() {
     const navtools::TouchSizes sizes = navtools::TouchSizesFor(s25);
     EXPECT(sizes.check == static_cast<int>(std::lround(5.0 * px_per_mm)));
     EXPECT(sizes.button == static_cast<int>(std::lround(9.0 * px_per_mm)));
-    EXPECT(sizes.scroll_bar == static_cast<int>(std::lround(4.0 * px_per_mm)));
+    EXPECT(sizes.scroll_bar == static_cast<int>(std::lround(8.0 * px_per_mm)));
     EXPECT(sizes.field == static_cast<int>(std::lround(18.0 * px_per_mm)));
     // Campo com − e + cabe na largura do telefone em retrato.
     EXPECT(sizes.field + 2 * sizes.button + 8 < 1080 / 2 + 200);
@@ -2358,38 +2359,31 @@ void TestTouchSizes() {
     EXPECT(sheet.find("QScrollBar:vertical { width: " + std::to_string(sizes.scroll_bar) + "px; }") != std::string::npos);
 }
 
-void TestTouchScroll() {
-    navtools::TouchScrollGesture g;
-    // Toque curto: dentro da folga não rola, e soltar é um toque.
-    navtools::TouchScrollDown(g, 1500, 0, 100);
-    EXPECT(navtools::TouchScrollMove(g, 1510, 53, 900) == -1);
-    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::Tap);
-    // As cópias repassadas às janelas-mãe não contam de novo.
-    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::None);
-
-    // Arrasto para cima: o conteúdo sobe (deslocamento cresce) junto com o dedo.
-    navtools::TouchScrollDown(g, 1800, 100, 200);
-    EXPECT(navtools::TouchScrollMove(g, 1700, 53, 900) == 200);
-    // Já rolando, voltar para dentro da folga continua rolando.
-    EXPECT(navtools::TouchScrollMove(g, 1790, 53, 900) == 110);
-    // Limites: nem acima do topo, nem abaixo do fim.
-    EXPECT(navtools::TouchScrollMove(g, 2500, 53, 900) == 0);
-    EXPECT(navtools::TouchScrollMove(g, 100, 53, 900) == 900);
-    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::Drag);
-
-    // Cópia do mesmo "down" (mesmo instante) não reinicia o gesto.
-    navtools::TouchScrollDown(g, 1000, 0, 300);
-    EXPECT(navtools::TouchScrollMove(g, 900, 10, 500) == 100);
-    navtools::TouchScrollDown(g, 1009, 0, 300);
-    EXPECT(g.dragging && g.start_y == 1000);
-    // Toque novo depois de um "up" perdido recomeça.
-    navtools::TouchScrollDown(g, 400, 50, 301);
-    EXPECT(!g.dragging && g.start_y == 400 && g.start_offset == 50);
-    // Sem "down", mover não faz nada; conteúdo menor que a área não rola.
-    navtools::TouchScrollGesture idle;
-    EXPECT(navtools::TouchScrollMove(idle, 10, 5, 900) == -1);
-    navtools::TouchScrollDown(idle, 500, 0, 1);
-    EXPECT(navtools::TouchScrollMove(idle, 300, 5, -40) == 0);
+void TestRepeatGuard() {
+    // Log do SM-S938B: a mesma caixa mudou em 0, 206, 347 e 540 ms. Só a
+    // primeira vale, porque a janela anda com cada repetição.
+    navtools::RepeatGuard guard;
+    const std::uintptr_t box = 0x1000;
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 47945));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48151));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48292));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48485));
+    // Toque novo depois de uma pausa vale de novo.
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 49500));
+    // Outro controle logo em seguida não é repetição.
+    const std::uintptr_t button = 0x2000;
+    EXPECT(!navtools::IsRepeatedTap(guard, button, 49600));
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 49700));
+    // Sem controle conhecido, nada é descartado; relógio que volta também não.
+    navtools::RepeatGuard other;
+    EXPECT(!navtools::IsRepeatedTap(other, 0, 10));
+    EXPECT(!navtools::IsRepeatedTap(other, 0, 20));
+    EXPECT(!navtools::IsRepeatedTap(other, box, 1000));
+    EXPECT(!navtools::IsRepeatedTap(other, box, 900));
+    // Janela exata: 450 ms já é toque novo.
+    navtools::RepeatGuard edge;
+    EXPECT(!navtools::IsRepeatedTap(edge, box, 0));
+    EXPECT(!navtools::IsRepeatedTap(edge, box, navtools::kTouchRepeatWindowMs));
 }
 
 int main() {
@@ -2416,7 +2410,7 @@ int main() {
     TestTouchLayout();
     TestDisplayScale();
     TestTouchSizes();
-    TestTouchScroll();
+    TestRepeatGuard();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

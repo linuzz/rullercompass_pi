@@ -108,7 +108,9 @@ private:
     void ApplyTouchMarksLayout();
     wxCheckBox* AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap);
     void WrapTouchLabels(int width);
-    bool TapCheckLabel(const wxPoint& screen);
+    bool TapLabel(wxWindow* label);
+    wxSizer* ContentSizer() const;
+    void ScrollPage(int direction);
     void RebuildPencilList();
     void ApplyPencilList(const std::vector<PencilListEntry>& entries);
     const std::string* PencilIdOf(wxWindow* window) const;
@@ -141,6 +143,10 @@ private:
     wxScrolledWindow* m_controls_scroll = nullptr;
     // Android: registra no opencpn.log onde os toques chegam (diagnóstico).
     std::unique_ptr<wxEventFilter> m_touch_log;
+    // Android: barra fixa (▲ ▼ Close) acima do conteúdo, que fica em m_content_sizer.
+    wxPanel* m_touch_bar = nullptr;
+    wxBoxSizer* m_touch_outer = nullptr;
+    wxBoxSizer* m_content_sizer = nullptr;
     wxPanel* m_controls = nullptr;
     wxPanel* m_marks_side = nullptr;
     wxScrolledWindow* m_marks_scroll = nullptr;
