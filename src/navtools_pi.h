@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <wx/eventfilter.h>
+
 struct ChartLockTimer;
 
 class navtools_pi : public opencpn_plugin_118, public NavToolsHost {
@@ -166,6 +168,8 @@ private:
     std::map<wxWindow*, PlugIn_ViewPort> m_viewports;
 
     navtools::DragTarget m_drag = navtools::DragTarget::None;
+    // Android: bloqueia o arraste/zoom do OpenCPN na carta enquanto o plugin arrasta.
+    std::unique_ptr<wxEventFilter> m_gesture_block;
     navtools::Vec2 m_grab_px;
     navtools::Vec2 m_grab_anchor_px;
     navtools::LatLon m_grab_ll;

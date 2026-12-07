@@ -8,11 +8,13 @@
 #include <wx/app.h>
 #include <wx/cursor.h>
 #include <wx/display.h>
+#include <wx/eventfilter.h>
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
 #include <wx/geometry.h>
 #include <wx/image.h>
+#include <wx/log.h>
 #include <wx/menu.h>
 #include <wx/timer.h>
 #include <wx/window.h>
@@ -25,6 +27,7 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -196,6 +199,38 @@ double SlopPxFor(double ui) {
     return kTouchInput ? navtools::TouchPx(navtools::kTouchSlopMm, ui) : navtools::kAreaDragSlopPx * ui;
 }
 
+// OpenCPN Android: o glChartCanvas arrasta a carta pelo evento de gesto do
+// wxQt do OpenCPN (wxEVT_QT_PANGESTURE = wxEVT_USER_FIRST) e dá zoom pelo
+// de pinça (wxEVT_QT_PINCHGESTURE = wxEVT_USER_FIRST + 1), em
+// wx/qt/private/wxQtGesture.h do OCPNAndroidCommon. Esses eventos não passam
+// pelo MouseEventHook, e com o gesto ativo a carta para de mandar o toque ao
+// plugin: a linha andava um instante e depois a carta inteira ia junto.
+// Enquanto o plugin arrasta a régua, o compasso ou a seleção, o gesto é
+// descartado; fora disso a carta arrasta e dá zoom como sempre.
+class ChartGestureBlock : public wxEventFilter {
+public:
+    explicit ChartGestureBlock(std::function<bool()> dragging) : m_dragging(std::move(dragging)) {}
+
+    int FilterEvent(wxEvent& event) override {
+        const wxEventType type = event.GetEventType();
+        if (type != wxEVT_USER_FIRST && type != wxEVT_USER_FIRST + 1) {
+            return Event_Skip;
+        }
+        if (!m_dragging || !m_dragging()) {
+            return Event_Skip;
+        }
+        if (m_logged < 20) {
+            ++m_logged;
+            wxLogMessage("navtools gesture: %s blocked while dragging", type == wxEVT_USER_FIRST ? "pan" : "pinch");
+        }
+        return Event_Processed;
+    }
+
+private:
+    std::function<bool()> m_dragging;
+    int m_logged = 0;
+};
+
 void CaptureForDrag(wxWindow* window) {
     if (!kTouchInput && window && !window->HasCapture()) {
         window->CaptureMouse();
@@ -235,6 +270,10 @@ navtools_pi::navtools_pi(void* plugin_manager) : opencpn_plugin_118(plugin_manag
 navtools_pi::~navtools_pi() {
     m_shutting_down = true;
     StopChartLockTimer();
+    if (m_gesture_block) {
+        wxEvtHandler::RemoveFilter(m_gesture_block.get());
+        m_gesture_block.reset();
+    }
 }
 
 int navtools_pi::Init() {
@@ -251,6 +290,12 @@ int navtools_pi::Init() {
     if (m_center_dividers_id < 0) {
         delete item;
     }
+    if (kTouchInput && !m_gesture_block) {
+        m_gesture_block = std::make_unique<ChartGestureBlock>([this] {
+            return m_drag != navtools::DragTarget::None || m_area.phase == navtools::AreaPhase::Down;
+        });
+        wxEvtHandler::AddFilter(m_gesture_block.get());
+    }
     return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_KEYBOARD_EVENTS |
            WANTS_CONFIG | INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS |
            WANTS_NMEA_EVENTS;
@@ -258,6 +303,10 @@ int navtools_pi::Init() {
 
 bool navtools_pi::DeInit() {
     m_shutting_down = true;
+    if (m_gesture_block) {
+        wxEvtHandler::RemoveFilter(m_gesture_block.get());
+        m_gesture_block.reset();
+    }
     if (m_center_dividers_id >= 0) {
         RemoveCanvasContextMenuItem(m_center_dividers_id);
         m_center_dividers_id = -1;
