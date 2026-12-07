@@ -484,7 +484,7 @@ Gerenciador e persistência, como na seção anterior:
 
 ### Android, apresentação — celular e tablet
 
-**Estado:** em vigor. Versão `1.0.13`. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
+**Estado:** em vigor. Versão `1.0.13`; toque corrigido na `1.0.14`. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
 
 **Pedido** (Linus, 2026-12-07, com captura do SM-S938B): "We need to improve the presentation on android", com painel embaixo na largura toda, celular em retrato e paisagem e também tablet (sem teste em tablet por enquanto).
 
@@ -492,6 +492,7 @@ Gerenciador e persistência, como na seção anterior:
 - Painel: largura toda da carta, preso embaixo, com no máximo metade da altura e pelo menos uma altura mínima. O conteúdo rola. Os rótulos das caixas de marcar quebram linha, e tocar no texto também marca a caixa. O botão **Close** (**Fechar**) no topo fecha o painel, porque a janela do Android não tem barra de título.
 - Rótulos da carta: a caixinha mede a tinta que o texto realmente ocupa, para o texto não sair cortado; folga, deslocamentos e a separação entre o rótulo da régua (EBL) e o do compasso (VRM) seguem a escala, para não se sobreporem.
 - Traços, cruz do centro, marcações a lápis e retângulo de seleção seguem a escala. As tolerâncias do dedo (pegar a linha, o círculo e o centro, o snap, o arraste da seleção e o hover das marcações) também. O clique de seleção mede 2 cm de raio na tela do aparelho.
+- **Toque, 1.0.14** (teste do Linus no SM-S938B, 2026-12-07: "impossible to scroll", linha e círculo difíceis de pegar, botões, caixas e campos sem resposta): no Android o plugin não captura mais o mouse (`CaptureMouse`), nem na carta nem nos botões CENT/OFF CENT, porque uma captura presa do `wxQt` 3.1.0 tira os toques do painel. O painel rola com o dedo (`QScroller`) e se redesenha ao rolar. Caixas de marcar com 5 mm, botões com 9 mm de altura e barra de rolagem com 4 mm. Nos campos de marcação e raio, botões **−** e **+** no lugar das setas, campo de 18 mm e teclado numérico ao tocar; **New ERBL** abre o teclado no raio. A linha e o círculo pegam a até 4,5 mm do dedo e a cruz a até 6 mm; o snap usa 5 mm e o arraste de seleção 3 mm. As primeiras entradas de toque, o tamanho da tela e o lugar do painel vão para o `opencpn.log` (linhas `navtools touch` e `navtools panel`), para diagnóstico.
 
 <a id="este-log"></a>
 

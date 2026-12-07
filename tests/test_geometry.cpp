@@ -2320,6 +2320,43 @@ void TestDisplayScale() {
 
 int RunPencilTests();
 
+void TestTouchSizes() {
+    // SM-S938B: 1080 px em 60,96 mm = 17,7165 px/mm.
+    const double s25 = navtools::TouchScaleFromDisplay(1080, 60.96);
+    const double px_per_mm = 1080.0 / 60.96;
+    EXPECT_NEAR(navtools::TouchPx(1.0, s25), px_per_mm, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(1.0, 1.0), 96.0 / 25.4, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(-3.0, s25), 0.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(2.0, std::numeric_limits<double>::quiet_NaN()), 2.0 * 96.0 / 25.4, 1e-9);
+    EXPECT(navtools::TouchPxInt(0.0, s25) == 0);
+    EXPECT(navtools::TouchPxInt(0.01, 1.0) == 1);
+
+    // Dedo: reta e circunferência a 4,5 mm, cruz a 6 mm no aparelho.
+    const navtools::HitThresholds touch = navtools::TouchHit(s25);
+    EXPECT_NEAR(touch.ruler_px, 4.5 * px_per_mm, 1e-6);
+    EXPECT_NEAR(touch.ring_px, 4.5 * px_per_mm, 1e-6);
+    EXPECT_NEAR(touch.center_px, 6.0 * px_per_mm, 1e-6);
+    EXPECT(touch.ruler_px > navtools::ScaledHit(s25).ruler_px);
+    // Nunca menos que as do desktop escaladas.
+    const navtools::HitThresholds desk = navtools::TouchHit(1.0);
+    EXPECT(desk.ruler_px >= navtools::kDefaultHit.ruler_px);
+    EXPECT(desk.center_px >= navtools::kDefaultHit.center_px);
+
+    // Controles do painel no aparelho.
+    const navtools::TouchSizes sizes = navtools::TouchSizesFor(s25);
+    EXPECT(sizes.check == static_cast<int>(std::lround(5.0 * px_per_mm)));
+    EXPECT(sizes.button == static_cast<int>(std::lround(9.0 * px_per_mm)));
+    EXPECT(sizes.scroll_bar == static_cast<int>(std::lround(4.0 * px_per_mm)));
+    EXPECT(sizes.field == static_cast<int>(std::lround(18.0 * px_per_mm)));
+    // Campo com − e + cabe na largura do telefone em retrato.
+    EXPECT(sizes.field + 2 * sizes.button + 8 < 1080 / 2 + 200);
+    const std::string sheet = navtools::TouchStyleSheet(sizes);
+    EXPECT(sheet.find("QCheckBox::indicator { width: " + std::to_string(sizes.check) + "px; height: " +
+                      std::to_string(sizes.check) + "px; }") != std::string::npos);
+    EXPECT(sheet.find("QPushButton { min-height: " + std::to_string(sizes.button) + "px; }") != std::string::npos);
+    EXPECT(sheet.find("QScrollBar:vertical { width: " + std::to_string(sizes.scroll_bar) + "px; }") != std::string::npos);
+}
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -2343,6 +2380,7 @@ int main() {
     TestDisplayedDecimalPoint();
     TestTouchLayout();
     TestDisplayScale();
+    TestTouchSizes();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

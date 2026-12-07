@@ -176,6 +176,32 @@ wxBitmap MakeErblBitmap() {
 #define NAVTOOLS_EXPORT __attribute__((visibility("default")))
 #endif
 
+// Android: dedo em vez de mouse. Alvos em milímetros e sem CaptureMouse: no
+// wxQt 3.1.0 o grabMouse do Qt fica preso se o soltar do dedo não chega ao
+// plugin, e aí nenhum toque alcança o painel. O Qt já entrega o arrasto ao
+// widget que recebeu o toque, sem captura.
+#if defined(__OCPN__ANDROID__)
+constexpr bool kTouchInput = true;
+#else
+constexpr bool kTouchInput = false;
+#endif
+
+navtools::HitThresholds HitFor(double ui) { return kTouchInput ? navtools::TouchHit(ui) : navtools::ScaledHit(ui); }
+
+double SnapPxFor(double ui) {
+    return kTouchInput ? navtools::TouchPx(navtools::kTouchSnapMm, ui) : navtools::kSnapThresholdPx * ui;
+}
+
+double SlopPxFor(double ui) {
+    return kTouchInput ? navtools::TouchPx(navtools::kTouchSlopMm, ui) : navtools::kAreaDragSlopPx * ui;
+}
+
+void CaptureForDrag(wxWindow* window) {
+    if (!kTouchInput && window && !window->HasCapture()) {
+        window->CaptureMouse();
+    }
+}
+
 }  // namespace
 
 struct ChartLockTimer : wxEvtHandler {
@@ -265,7 +291,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 13; }
+int navtools_pi::GetPlugInVersionPatch() { return 14; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -481,7 +507,7 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
             CancelDrag(true);
         }
         navtools::OverlayModel model = MakeModel(*viewport);
-        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse, navtools::ScaledHit(UiScale()));
+        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse, HitFor(UiScale()));
         if (hit == navtools::DragTarget::None) {
             return false;
         }
@@ -496,10 +522,7 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         } else {
             m_grab_distance_nm = 0;
         }
-        wxWindow* canvas = Canvas();
-        if (canvas && !canvas->HasCapture()) {
-            canvas->CaptureMouse();
-        }
+        CaptureForDrag(Canvas());
         return true;
     }
 
@@ -1387,11 +1410,11 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     if (event.LeftDown() || event.LeftDClick()) {
         const navtools::AreaUpdate update =
             navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse,
-                                         navtools::kAreaDragSlopPx * UiScale());
+                                         SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = false;
         wxWindow* canvas = Canvas();
-        if (canvas && !canvas->HasCapture()) {
+        if (!kTouchInput && canvas && !canvas->HasCapture()) {
             canvas->CaptureMouse();
             m_area_captured = true;
         }
@@ -1400,7 +1423,7 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     if (m_area.phase == navtools::AreaPhase::Down && (event.Dragging() || event.LeftIsDown())) {
         const navtools::AreaUpdate update =
             navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse,
-                                         navtools::kAreaDragSlopPx * UiScale());
+                                         SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = update.preview;
         if (update.preview) {
@@ -1411,7 +1434,7 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     }
     if (event.LeftUp() && m_area.phase == navtools::AreaPhase::Down) {
         const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse,
-                                                                                 navtools::kAreaDragSlopPx * UiScale());
+                                                                                 SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = false;
         ReleaseAreaCapture();
@@ -1467,11 +1490,11 @@ navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
     };
     if (target == navtools::DragTarget::Ruler) {
         return navtools::SnapRulerToCompass(proposed, m_bearing_deg, m_compass_center, m_radius_nm, project, unproject,
-                                            viewport.rotation, navtools::kSnapThresholdPx * UiScale());
+                                            viewport.rotation, SnapPxFor(UiScale()));
     }
     if (target == navtools::DragTarget::CompassCenter) {
         return navtools::SnapCompassToRuler(proposed, m_radius_nm, m_ruler_anchor, m_bearing_deg, project, unproject,
-                                            viewport.rotation, navtools::kSnapThresholdPx * UiScale());
+                                            viewport.rotation, SnapPxFor(UiScale()));
     }
     return proposed;
 }

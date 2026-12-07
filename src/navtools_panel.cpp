@@ -19,6 +19,8 @@
 #include <wx/display.h>
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
+#include <wx/eventfilter.h>
+#include <wx/log.h>
 #include <wx/panel.h>
 #include <wx/renderer.h>
 #include <wx/scrolwin.h>
@@ -31,6 +33,16 @@
 #include <wx/tglbtn.h>
 
 #include "navtools_i18n.h"
+
+#if defined(__WXQT__)
+#include <QtCore/QString>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QInputMethod>
+#include <QtWidgets/QAbstractScrollArea>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QScroller>
+#include <QtWidgets/QWidget>
+#endif
 
 // O wxQt 3.1.0 do OpenCPN Android não tem FromDIP. No wx 3.2 do desktop
 // o método continua o que o painel já usava.
@@ -65,6 +77,129 @@ long PanelStyle(wxWindow* parent) {
     }
     return wxCAPTION | wxCLOSE_BOX | wxFRAME_TOOL_WINDOW | (parent ? wxFRAME_FLOAT_ON_PARENT : 0);
 }
+
+// Toque (wxQt no Android): caixa, botões e barra de rolagem em milímetros,
+// por folha de estilo do Qt; o wxQt 3.1.0 os desenha no tamanho do desktop.
+void ApplyTouchStyle(wxWindow* window, double ui) {
+#if defined(__WXQT__)
+    if (QWidget* widget = window ? window->GetHandle() : nullptr) {
+        const std::string sheet = navtools::TouchStyleSheet(navtools::TouchSizesFor(ui));
+        widget->setStyleSheet(QString::fromUtf8(sheet.c_str()));
+    }
+#else
+    (void)window;
+    (void)ui;
+#endif
+}
+
+// Rolagem com o dedo: o Qt só rola a área com a barra, a não ser que um
+// QScroller pegue o gesto. Toque curto continua chegando aos botões.
+void EnableFingerScroll(wxWindow* window) {
+#if defined(__WXQT__)
+    if (QWidget* widget = window ? window->GetHandle() : nullptr) {
+        QScroller::grabGesture(widget, QScroller::LeftMouseButtonGesture);
+    }
+#else
+    (void)window;
+#endif
+}
+
+// Campo numérico: teclado de números e pedido explícito para abrir o teclado.
+void PrepareNumericKeyboard(wxWindow* text) {
+#if defined(__WXQT__)
+    if (auto* edit = qobject_cast<QLineEdit*>(text ? text->GetHandle() : nullptr)) {
+        edit->setInputMethodHints(Qt::ImhFormattedNumbersOnly);
+    }
+#else
+    (void)text;
+#endif
+}
+
+void ShowSoftKeyboard(wxWindow* text) {
+#if defined(__WXQT__)
+    if (QWidget* widget = text ? text->GetHandle() : nullptr) {
+        widget->activateWindow();
+        widget->setFocus(Qt::OtherFocusReason);
+        if (QInputMethod* input = QGuiApplication::inputMethod()) {
+            input->show();
+        }
+    }
+#else
+    (void)text;
+#endif
+}
+
+// Mínimos de dedo também pelo wx, caso o Qt não leve a folha de estilo ao
+// tamanho preferido: botões com altura de dedo, caixas de marcar quadradas.
+void EnlargeForTouch(wxWindow* root, const navtools::TouchSizes& sizes) {
+    if (!root) {
+        return;
+    }
+    for (wxWindow* child : root->GetChildren()) {
+        if (auto* button = wxDynamicCast(child, wxButton)) {
+            const wxSize best = button->GetBestSize();
+            const wxSize min = button->GetMinSize();
+            button->SetMinSize(wxSize(std::max(min.GetWidth(), best.GetWidth()), std::max(best.GetHeight(), sizes.button)));
+        } else if (auto* check = wxDynamicCast(child, wxCheckBox)) {
+            const wxSize best = check->GetBestSize();
+            check->SetMinSize(wxSize(std::max(best.GetWidth(), sizes.check), std::max(best.GetHeight(), sizes.check)));
+        }
+        EnlargeForTouch(child, sizes);
+    }
+}
+
+wxString ClassOf(const wxObject* object) {
+    const wxClassInfo* info = object ? object->GetClassInfo() : nullptr;
+    return info ? wxString(info->GetClassName()) : wxString("none");
+}
+
+// Diagnóstico do Android: as primeiras 120 entradas de toque e de clique de
+// botão vão para o opencpn.log, com o alvo, se ele está no painel e quem tem
+// a captura do mouse. Não muda o evento.
+class TouchEventLog : public wxEventFilter {
+public:
+    explicit TouchEventLog(wxWindow* panel) : m_panel(panel) {}
+
+    int FilterEvent(wxEvent& event) override {
+        if (m_left <= 0) {
+            return Event_Skip;
+        }
+        const wxEventType type = event.GetEventType();
+        const char* what = nullptr;
+        if (type == wxEVT_LEFT_DOWN) {
+            what = "down";
+        } else if (type == wxEVT_LEFT_UP) {
+            what = "up";
+        } else if (type == wxEVT_BUTTON) {
+            what = "button";
+        } else if (type == wxEVT_CHECKBOX) {
+            what = "checkbox";
+        } else {
+            return Event_Skip;
+        }
+        --m_left;
+        wxWindow* target = wxDynamicCast(event.GetEventObject(), wxWindow);
+        bool inside = false;
+        for (wxWindow* w = target; w; w = w->GetParent()) {
+            if (w == m_panel) {
+                inside = true;
+                break;
+            }
+        }
+        wxString where;
+        if (type == wxEVT_LEFT_DOWN || type == wxEVT_LEFT_UP) {
+            const wxMouseEvent& mouse = static_cast<const wxMouseEvent&>(event);
+            where = wxString::Format(" at %d,%d", mouse.GetX(), mouse.GetY());
+        }
+        wxLogMessage("navtools touch: %s on %s (%s)%s capture=%s", what, ClassOf(target),
+                     inside ? "panel" : "other", where, ClassOf(wxWindow::GetCapture()));
+        return Event_Skip;
+    }
+
+private:
+    wxWindow* m_panel = nullptr;
+    int m_left = 120;
+};
 
 void DrawModeIcon(wxDC& dc, const wxRect& rect, bool centred, const wxColour& ink) {
     const navtools::ModeIconLayout layout =
@@ -257,7 +392,8 @@ private:
             return;
         }
         m_armed = true;
-        if (!HasCapture()) {
+        // No toque o Qt já entrega o soltar a este botão; a captura pode ficar presa.
+        if (!TouchLayout() && !HasCapture()) {
             CaptureMouse();
         }
         Refresh();
@@ -333,7 +469,8 @@ public:
                 double initial,
                 double increment,
                 int digits,
-                char separator)
+                char separator,
+                double touch_ui = 0.0)
         : wxPanel(parent, wxID_ANY),
           m_min(min_value),
           m_max(max_value),
@@ -348,13 +485,41 @@ public:
                                 wxDefaultPosition,
                                 wxDefaultSize,
                                 wxTE_PROCESS_ENTER);
-        m_spin = new wxSpinButton(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_VERTICAL);
         auto* row = new wxBoxSizer(wxHORIZONTAL);
-        row->Add(m_text, 1, wxEXPAND);
-        row->Add(m_spin, 0, wxEXPAND);
-        SetSizer(row);
-        SetInitialSize(wxSize(110, -1));
-        SetMinSize(wxSize(110, -1));
+        if (touch_ui > 0.0) {
+            // Toque: as setas do wxSpinButton têm menos de 1 mm no aparelho.
+            // Botões − e + do tamanho do dedo, campo largo e teclado numérico.
+            m_touch = true;
+            const navtools::TouchSizes sizes = navtools::TouchSizesFor(touch_ui);
+            m_minus = new wxButton(this, wxID_ANY, U8("\xE2\x88\x92"), wxDefaultPosition, wxSize(sizes.button, sizes.button),
+                                   wxBU_EXACTFIT);
+            m_plus = new wxButton(this, wxID_ANY, "+", wxDefaultPosition, wxSize(sizes.button, sizes.button),
+                                  wxBU_EXACTFIT);
+            m_minus->SetMinSize(wxSize(sizes.button, sizes.button));
+            m_plus->SetMinSize(wxSize(sizes.button, sizes.button));
+            m_text->SetMinSize(wxSize(sizes.field, sizes.button));
+            row->Add(m_minus, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+            row->Add(m_text, 1, wxALIGN_CENTER_VERTICAL);
+            row->Add(m_plus, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
+            SetSizer(row);
+            const int width = sizes.field + 2 * sizes.button + 8;
+            SetInitialSize(wxSize(width, -1));
+            SetMinSize(wxSize(width, -1));
+            m_minus->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Step(-1); });
+            m_plus->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Step(1); });
+            PrepareNumericKeyboard(m_text);
+            m_text->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent& event) {
+                event.Skip();
+                CallAfter([this] { ShowSoftKeyboard(m_text); });
+            });
+        } else {
+            m_spin = new wxSpinButton(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_VERTICAL);
+            row->Add(m_text, 1, wxEXPAND);
+            row->Add(m_spin, 0, wxEXPAND);
+            SetSizer(row);
+            SetInitialSize(wxSize(110, -1));
+            SetMinSize(wxSize(110, -1));
+        }
 
         m_text->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) { OnCharHook(event); });
         m_text->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) { OnKeyDown(event); });
@@ -366,8 +531,10 @@ public:
             event.Skip();
         });
         m_text->Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) { OnWheel(event); });
-        m_spin->Bind(wxEVT_SPIN_UP, [this](wxSpinEvent&) { Step(1); });
-        m_spin->Bind(wxEVT_SPIN_DOWN, [this](wxSpinEvent&) { Step(-1); });
+        if (m_spin) {
+            m_spin->Bind(wxEVT_SPIN_UP, [this](wxSpinEvent&) { Step(1); });
+            m_spin->Bind(wxEVT_SPIN_DOWN, [this](wxSpinEvent&) { Step(-1); });
+        }
     }
 
     double GetValue() const {
@@ -392,12 +559,17 @@ public:
         }
         m_text->SetFocus();
         m_text->SelectAll();
+        if (m_touch) {
+            ShowSoftKeyboard(m_text);
+        }
     }
 
     void AssignTip(const wxString& tip) {
         wxWindow::SetToolTip(tip);
         m_text->SetToolTip(tip);
-        m_spin->SetToolTip(tip);
+        if (m_spin) {
+            m_spin->SetToolTip(tip);
+        }
     }
 
 private:
@@ -620,6 +792,9 @@ private:
     bool m_internal = false;
     wxTextCtrl* m_text = nullptr;
     wxSpinButton* m_spin = nullptr;
+    wxButton* m_minus = nullptr;
+    wxButton* m_plus = nullptr;
+    bool m_touch = false;
     std::function<void()> m_on_change;
     std::function<bool(bool tab)> m_on_navigate;
     bool m_nav_from_hook = false;
@@ -628,11 +803,36 @@ private:
 NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state)
     : wxFrame(parent, wxID_ANY, _("Nautical tools"), wxDefaultPosition, wxDefaultSize, PanelStyle(parent)),
       m_host(host) {
+    const double touch_ui = TouchLayout() ? (m_host ? m_host->UiScale() : 1.0) : 0.0;
+    if (TouchLayout()) {
+        // Antes dos filhos: o estilo vale para cada controle criado depois.
+        ApplyTouchStyle(this, touch_ui);
+        m_touch_log = std::make_unique<TouchEventLog>(this);
+        wxEvtHandler::AddFilter(m_touch_log.get());
+    }
     auto* root = new wxBoxSizer(wxHORIZONTAL);
     wxWindow* controls_parent = this;
     if (TouchLayout()) {
         m_controls_scroll = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
-        m_controls_scroll->SetScrollRate(0, FromDIP(16));
+        m_controls_scroll->SetScrollRate(0, navtools::ScalePx(16, touch_ui));
+        EnableFingerScroll(m_controls_scroll);
+        // Redesenha depois de rolar: no aparelho ficavam restos da posição anterior.
+        auto repaint = [this](wxScrollWinEvent& event) {
+            event.Skip();
+            CallAfter([this] {
+                if (m_controls_scroll) {
+                    m_controls_scroll->Refresh();
+                }
+            });
+        };
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_TOP, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_BOTTOM, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_LINEUP, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_LINEDOWN, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_PAGEUP, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_PAGEDOWN, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_THUMBTRACK, repaint);
+        m_controls_scroll->Bind(wxEVT_SCROLLWIN_THUMBRELEASE, repaint);
         controls_parent = m_controls_scroll;
         m_controls_host = m_controls_scroll;
     }
@@ -707,7 +907,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
                                 navtools::NormalizeBearing(state.ruler_bearing_deg),
                                 0.1,
                                 1,
-                                separator);
+                                separator,
+                                touch_ui);
     m_bearing->AssignTip(_(
         "From 0.0° to 359.9°. 000° is true north and 090° is east. A point or a comma can be typed or pasted, "
         "without selecting the text."));
@@ -735,7 +936,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
                                std::max(0.01, state.compass_radius_nm),
                                0.1,
                                2,
-                               separator);
+                               separator,
+                               touch_ui);
     m_radius->AssignTip(_(
         "Nautical miles. Decimals are accepted, for example 0.50 or 2.50. A point or a comma can be typed or "
         "pasted, without selecting the text."));
@@ -786,6 +988,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     if (TouchLayout()) {
         const double ui = m_host ? m_host->UiScale() : 1.0;
         m_marks_scroll->SetMinSize(wxSize(navtools::ScalePx(140, ui), navtools::ScalePx(70, ui)));
+        EnableFingerScroll(m_marks_scroll);
     } else {
         m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
     }
@@ -858,6 +1061,12 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         KeepInsideWorkArea();
     } else {
         SetMinSize(GetSize());
+    }
+}
+
+NavToolsPanel::~NavToolsPanel() {
+    if (m_touch_log) {
+        wxEvtHandler::RemoveFilter(m_touch_log.get());
     }
 }
 
@@ -1136,6 +1345,7 @@ void NavToolsPanel::KeepInsideWorkArea() {
         return;
     }
     const double ui = m_host ? m_host->UiScale() : 1.0;
+    EnlargeForTouch(this, navtools::TouchSizesFor(ui));
     wxRect area = NavToolsWorkArea(this);
     if (wxWindow* parent = GetParent()) {
         const wxRect canvas = parent->GetScreenRect();
@@ -1176,6 +1386,19 @@ void NavToolsPanel::KeepInsideWorkArea() {
         m_controls_scroll->FitInside();
     }
     Layout();
+    // Diagnóstico: só as primeiras colocações, para não encher o opencpn.log.
+    static int placements_logged = 0;
+    if (placements_logged >= 20) {
+        return;
+    }
+    ++placements_logged;
+    int display_w = 0;
+    int display_h = 0;
+    wxDisplaySize(&display_w, &display_h);
+    const wxRect placed = GetScreenRect();
+    wxLogMessage("navtools panel: scale %.2f display %dx%d area %d,%d %dx%d panel %d,%d %dx%d content %d", ui,
+                 display_w, display_h, area.GetX(), area.GetY(), area.GetWidth(), area.GetHeight(), placed.GetX(),
+                 placed.GetY(), placed.GetWidth(), placed.GetHeight(), content);
 }
 
 wxCheckBox* NavToolsPanel::AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap) {
@@ -1318,6 +1541,9 @@ void NavToolsPanel::RebuildPencilList() {
         edit->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilEdit, this);
         erase->Bind(wxEVT_BUTTON, &NavToolsPanel::OnPencilDelete, this);
         m_marks_rows->Add(row, 0, wxEXPAND | wxBOTTOM, 8);
+    }
+    if (TouchLayout()) {
+        EnlargeForTouch(m_marks_scroll, navtools::TouchSizesFor(m_host ? m_host->UiScale() : 1.0));
     }
     m_marks_scroll->FitInside();
     m_marks_scroll->Layout();

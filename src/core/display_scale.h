@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace navtools {
 
@@ -63,6 +64,53 @@ inline int ScalePx(int px, double scale) {
 inline float ScalePxF(float px, double scale) {
     const double s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
     return static_cast<float>(static_cast<double>(px) * s);
+}
+
+// Milímetros na tela em pixels: o dedo precisa de alvos de alguns milímetros,
+// não de pixels do desktop. A escala é a de TouchScaleFromDisplay.
+inline double TouchPx(double mm, double scale) {
+    const double s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+    const double m = std::isfinite(mm) && mm > 0.0 ? mm : 0.0;
+    return m * kDesktopPxPerMm * s;
+}
+
+inline int TouchPxInt(double mm, double scale) {
+    const double px = TouchPx(mm, scale);
+    return px <= 0.0 ? 0 : std::max(1, static_cast<int>(std::lround(px)));
+}
+
+// Tamanhos dos controles do painel no toque (Android e tablet).
+constexpr double kTouchCheckMm = 5.0;
+constexpr double kTouchButtonMm = 9.0;
+constexpr double kTouchScrollBarMm = 4.0;
+constexpr double kTouchFieldMm = 18.0;
+
+struct TouchSizes {
+    int check = 0;       // lado da caixa de marcar
+    int button = 0;      // altura mínima e lado dos botões − e +
+    int scroll_bar = 0;  // largura da barra de rolagem
+    int field = 0;       // largura mínima do campo numérico
+};
+
+inline TouchSizes TouchSizesFor(double scale) {
+    TouchSizes out;
+    out.check = TouchPxInt(kTouchCheckMm, scale);
+    out.button = TouchPxInt(kTouchButtonMm, scale);
+    out.scroll_bar = TouchPxInt(kTouchScrollBarMm, scale);
+    out.field = TouchPxInt(kTouchFieldMm, scale);
+    return out;
+}
+
+// Folha de estilo do Qt para o painel no toque. O wxQt 3.1.0 desenha caixa,
+// setas e barra no tamanho do desktop (menos de 1 mm no aparelho).
+inline std::string TouchStyleSheet(const TouchSizes& sizes) {
+    const std::string check = std::to_string(sizes.check);
+    const std::string button = std::to_string(sizes.button);
+    const std::string bar = std::to_string(sizes.scroll_bar);
+    return "QCheckBox::indicator { width: " + check + "px; height: " + check + "px; }\n"
+           "QPushButton { min-height: " + button + "px; }\n"
+           "QScrollBar:vertical { width: " + bar + "px; }\n"
+           "QScrollBar::handle:vertical { min-height: " + button + "px; }\n";
 }
 
 // Retângulo simples em pixels de tela, Y para baixo.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@ class wxStaticText;
 class wxBoxSizer;
 class ShipCentreButton;
 class DecimalSpin;
+class wxEventFilter;
 
 struct PencilListEntry {
     std::string id;
@@ -65,6 +67,7 @@ public:
 class NavToolsPanel : public wxFrame {
 public:
     NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state);
+    ~NavToolsPanel() override;
 
     void AllowDestroy();
     void SetEnabledFlags(bool ruler, bool compass);
@@ -134,6 +137,8 @@ private:
     std::vector<std::pair<wxStaticText*, wxString>> m_touch_labels;
     wxWindow* m_controls_host = nullptr;
     wxScrolledWindow* m_controls_scroll = nullptr;
+    // Android: registra no opencpn.log onde os toques chegam (diagnóstico).
+    std::unique_ptr<wxEventFilter> m_touch_log;
     wxPanel* m_controls = nullptr;
     wxPanel* m_marks_side = nullptr;
     wxScrolledWindow* m_marks_scroll = nullptr;

@@ -6,9 +6,12 @@
 // A régua é uma loxodromia (marcação verdadeira constante, reta na Mercator).
 // O compasso é um círculo geodésico sobre a esfera em que 1' de latitude = 1 NM.
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
+
+#include "display_scale.h"
 
 namespace navtools {
 
@@ -157,6 +160,22 @@ inline HitThresholds ScaledHit(double scale) {
     const double s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
     return HitThresholds{kDefaultHit.ruler_px * s, kDefaultHit.center_px * s, kDefaultHit.ring_px * s};
 }
+
+// Dedo: a ponta cobre alguns milímetros. Reta e circunferência pegam a até
+// 4,5 mm, a cruz a até 6 mm; nunca menos que as do desktop escaladas.
+constexpr double kTouchLineMm = 4.5;
+constexpr double kTouchCenterMm = 6.0;
+
+inline HitThresholds TouchHit(double scale) {
+    const HitThresholds base = ScaledHit(scale);
+    return HitThresholds{std::max(base.ruler_px, TouchPx(kTouchLineMm, scale)),
+                         std::max(base.center_px, TouchPx(kTouchCenterMm, scale)),
+                         std::max(base.ring_px, TouchPx(kTouchLineMm, scale))};
+}
+
+// Grudar e a folga do arrasto de área, no dedo.
+constexpr double kTouchSnapMm = 5.0;
+constexpr double kTouchSlopMm = 3.0;
 
 struct OverlayModel {
     bool ruler_visible = false;
