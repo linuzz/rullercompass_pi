@@ -477,6 +477,7 @@ Gerenciador e persistência, como na seção anterior:
 - O tarball do Plugin Manager é `navtools_pi-<versão>_android-arm64-16-arm64.tar.gz`. O `metadata.xml` sai em UTF-8, com `target=android-arm64`, `target-version=16` e `target-arch=arm64`. Dentro: `lib/opencpn/libnavtools_pi.so` (ELF aarch64, exporta `create_pi` e `destroy_pi`), os três SVG em `share/opencpn/plugins/navtools_pi/data/` e os `.mo` de `pt_BR` e `pt`.
 - A validação de tarball confere também o ELF aarch64. O job **Tarball Android arm64** compila, valida e sobe o artefato. Os jobs **DLL Win32 e testes**, **Testes e plugin .so** e **Tarball Flatpak** continuam. A release `latest` e as tags `v*` publicam o tarball Android junto com Windows e Linux. Em pull request a release não muda.
 - A instalação no Android é **Opções → Plugins → Importar plugin**. No OpenCPN 5.14 Android, se os botões de importação não aparecerem, `CatalogExpert=1` em `opencpn.conf` os mostra.
+- **Correção de defeito, não modificação** (relatada pelo Linus em 2026-12-07): ativar o plugin no OpenCPN 5.14.2 Android fechava o OpenCPN. O item **Center ERBL here** era criado em `Init()` com pai nulo, e o `wxMenuItem` do `wxQt` 3.1.0 cria o `QAction` com `parent->GetHandle()`. O item passa a ter um `wxMenu` como pai, que vive enquanto o processo viver. Texto e efeito do menu não mudam. A versão sobe para `1.0.12`, para o Plugin Manager tratar o pacote corrigido como atualização. `tests/test_menu_parent.py` falha se algum `wxMenuItem` voltar a ter pai nulo, e roda no CI antes do build Android.
 
 <a id="este-log"></a>
 

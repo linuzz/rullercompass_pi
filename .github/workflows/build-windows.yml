@@ -78,6 +78,7 @@ jobs:
           .\build\Release\navtools_tests.exe
           python tests\test_metadata_encoding.py
           python tests\test_i18n.py
+          python tests\test_menu_parent.py
 
       - name: Plugin e tarball
         shell: cmd
@@ -125,6 +126,7 @@ jobs:
           ctest --test-dir build --output-on-failure
           python3 tests/test_metadata_encoding.py
           python3 tests/test_i18n.py
+          python3 tests/test_menu_parent.py
           python3 cmake/check_linux_tarball.py build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
 
       - name: Conferir create_pi
@@ -179,6 +181,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake python3 ca-certificates curl unzip git binutils
+
+      - name: Nenhum wxMenuItem de pai nulo (wxQt)
+        run: python3 tests/test_menu_parent.py
 
       - name: Compilar e empacotar
         run: bash ci/build-android-arm64.sh
