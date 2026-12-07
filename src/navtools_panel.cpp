@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
+#include <memory>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -1190,8 +1192,21 @@ wxCheckBox* NavToolsPanel::AddCheck(wxWindow* parent, wxSizer* sizer, const wxSt
     row->Add(box, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     row->Add(text, 1, wxALIGN_CENTER_VERTICAL);
     sizer->Add(row, 0, wxEXPAND | wxBOTTOM, bottom_gap);
-    text->Bind(wxEVT_LEFT_UP, [box](wxMouseEvent&) {
-        if (!box->IsEnabled()) {
+    // Só um toque marca: se o dedo andou (rolando o painel), não muda a caixa.
+    auto down = std::make_shared<wxPoint>(wxDefaultPosition);
+    const int slop = navtools::ScalePx(8, m_host ? m_host->UiScale() : 1.0);
+    text->Bind(wxEVT_LEFT_DOWN, [down](wxMouseEvent& event) {
+        *down = event.GetPosition();
+        event.Skip();
+    });
+    text->Bind(wxEVT_LEFT_UP, [box, down, slop](wxMouseEvent& event) {
+        const wxPoint start = *down;
+        *down = wxDefaultPosition;
+        if (!box->IsEnabled() || start == wxDefaultPosition) {
+            return;
+        }
+        const wxPoint end = event.GetPosition();
+        if (std::abs(end.x - start.x) > slop || std::abs(end.y - start.y) > slop) {
             return;
         }
         box->SetValue(!box->GetValue());
