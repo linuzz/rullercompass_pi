@@ -14,7 +14,9 @@ struct RepeatGuard {
     long long last_ms = -1;
 };
 
-constexpr long long kTouchRepeatWindowMs = 450;
+// 350 ms: as repetições de uma rajada vêm a 140-340 ms uma da outra; dois
+// toques de propósito no mesmo botão vieram a 420 ms (log da 1.0.16).
+constexpr long long kTouchRepeatWindowMs = 350;
 
 // true: é repetição do mesmo controle e deve ser descartada. A janela anda
 // com cada repetição, para uma rajada inteira contar como um toque.

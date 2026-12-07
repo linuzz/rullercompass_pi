@@ -2380,7 +2380,15 @@ void TestRepeatGuard() {
     EXPECT(!navtools::IsRepeatedTap(other, 0, 20));
     EXPECT(!navtools::IsRepeatedTap(other, box, 1000));
     EXPECT(!navtools::IsRepeatedTap(other, box, 900));
-    // Janela exata: 450 ms já é toque novo.
+    // Log da 1.0.16: dois toques de propósito a 422 ms valem os dois; uma
+    // rajada a 339 e 175 ms conta como um toque.
+    navtools::RepeatGuard taps;
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 47147));
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 47569));
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 78118));
+    EXPECT(navtools::IsRepeatedTap(taps, button, 78457));
+    EXPECT(navtools::IsRepeatedTap(taps, button, 78632));
+    // Janela exata: 350 ms já é toque novo.
     navtools::RepeatGuard edge;
     EXPECT(!navtools::IsRepeatedTap(edge, box, 0));
     EXPECT(!navtools::IsRepeatedTap(edge, box, navtools::kTouchRepeatWindowMs));

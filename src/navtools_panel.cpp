@@ -35,6 +35,7 @@
 #include <wx/textctrl.h>
 #include <wx/textdlg.h>
 #include <wx/tglbtn.h>
+#include <wx/weakref.h>
 
 #include "navtools_i18n.h"
 
@@ -151,12 +152,21 @@ wxString ClassOf(const wxObject* object) {
 // - o texto de uma caixa de marcar recebe o toque, mas sem a caixa: tocar
 //   no texto marca a caixa da mesma linha;
 // - o painel não recebe o movimento do dedo (o press e o release chegam
-//   juntos), por isso a rolagem é pelos botões ▲ ▼ e pela barra.
+//   juntos), por isso a rolagem é pelos botões ▲ ▼ e pela barra;
+// - um toque ao lado do quadrado da caixa (ou que escorrega antes de soltar)
+//   chega à caixa mas não a marca: se o press e o release foram na mesma
+//   caixa e nenhum clique veio, o filtro marca a caixa (on_box_tap);
+// - o painel não se redesenha depois de uma mudança até ser escondido e
+//   mostrado de novo: depois de cada clique que vale, on_changed.
 // As primeiras 120 entradas vão para o opencpn.log, para diagnóstico.
 class TouchPanelFilter : public wxEventFilter {
 public:
-    TouchPanelFilter(wxWindow* panel, std::function<bool(wxWindow*)> on_label_tap)
-        : m_panel(panel), m_on_label_tap(std::move(on_label_tap)) {}
+    TouchPanelFilter(wxWindow* panel, std::function<bool(wxWindow*)> on_label_tap,
+                     std::function<void(wxCheckBox*)> on_box_tap, std::function<void()> on_changed)
+        : m_panel(panel),
+          m_on_label_tap(std::move(on_label_tap)),
+          m_on_box_tap(std::move(on_box_tap)),
+          m_on_changed(std::move(on_changed)) {}
 
     int FilterEvent(wxEvent& event) override {
         const wxEventType type = event.GetEventType();
@@ -176,11 +186,38 @@ public:
         }
         int result = Event_Skip;
         const char* note = "";
-        if (type == wxEVT_LEFT_UP) {
+        if (type == wxEVT_LEFT_DOWN) {
+            if (inside) {
+                auto* box = wxDynamicCast(target, wxCheckBox);
+                if (box) {
+                    m_pressed_box = box;
+                    m_box_clicked = false;
+                } else if (m_pressed_box && !IsInside(m_pressed_box, target)) {
+                    // O press que sobe da caixa aos pais não apaga; um em outro controle apaga.
+                    m_pressed_box = nullptr;
+                }
+            }
+        } else if (type == wxEVT_LEFT_UP) {
             if (inside && wxDynamicCast(target, wxStaticText) && m_on_label_tap && m_on_label_tap(target)) {
                 note = " tap-label";
             }
-        } else if (inside && type != wxEVT_LEFT_DOWN) {
+            auto* box = wxDynamicCast(target, wxCheckBox);
+            if (inside && box && box == m_pressed_box) {
+                m_pressed_box = nullptr;
+                // O clique nativo, quando vem, chega logo depois do release.
+                // Depois dele, se não veio, a caixa é marcada pelo painel.
+                // A lista de marcações pode recriar a caixa antes disso.
+                wxWeakRef<wxCheckBox> pressed(box);
+                m_panel->CallAfter([this, pressed] {
+                    if (pressed && !m_box_clicked && m_on_box_tap) {
+                        m_on_box_tap(pressed.get());
+                    }
+                });
+            }
+        } else if (inside) {
+            if (type == wxEVT_CHECKBOX) {
+                m_box_clicked = true;
+            }
             const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now().time_since_epoch())
                                  .count();
@@ -192,10 +229,21 @@ public:
                 }
                 result = Event_Processed;
                 note = " repeat-ignored";
+            } else if (m_on_changed) {
+                m_on_changed();
             }
         }
         Log(type, target, inside, event, note);
         return result;
+    }
+
+    // Para o painel registrar o que faz por conta própria (marcar, redesenhar).
+    void Note(const wxString& text) {
+        if (m_left <= 0) {
+            return;
+        }
+        --m_left;
+        wxLogMessage("navtools touch: %s", text);
     }
 
 private:
@@ -235,6 +283,10 @@ private:
 
     wxWindow* m_panel = nullptr;
     std::function<bool(wxWindow*)> m_on_label_tap;
+    std::function<void(wxCheckBox*)> m_on_box_tap;
+    std::function<void()> m_on_changed;
+    wxCheckBox* m_pressed_box = nullptr;
+    bool m_box_clicked = false;
     navtools::RepeatGuard m_guard;
     int m_motions_logged = 0;
     int m_left = 120;
@@ -846,7 +898,9 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     if (TouchLayout()) {
         // Antes dos filhos: o estilo vale para cada controle criado depois.
         ApplyTouchStyle(this, touch_ui);
-        m_touch_log = std::make_unique<TouchPanelFilter>(this, [this](wxWindow* label) { return TapLabel(label); });
+        m_touch_log = std::make_unique<TouchPanelFilter>(
+            this, [this](wxWindow* label) { return TapLabel(label); },
+            [this](wxCheckBox* box) { TapBox(box, "box-tap"); }, [this] { RequestTouchRepaint(); });
         wxEvtHandler::AddFilter(m_touch_log.get());
     }
     auto* root = new wxBoxSizer(wxHORIZONTAL);
@@ -857,11 +911,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         // Redesenha depois de rolar: no aparelho ficavam restos da posição anterior.
         auto repaint = [this](wxScrollWinEvent& event) {
             event.Skip();
-            CallAfter([this] {
-                if (m_controls_scroll) {
-                    m_controls_scroll->Refresh();
-                }
-            });
+            RequestTouchRepaint();
         };
         m_controls_scroll->Bind(wxEVT_SCROLLWIN_TOP, repaint);
         m_controls_scroll->Bind(wxEVT_SCROLLWIN_BOTTOM, repaint);
@@ -1515,14 +1565,65 @@ bool NavToolsPanel::TapLabel(wxWindow* label) {
         if (!box || !box->IsEnabled()) {
             return false;
         }
-        box->SetValue(!box->GetValue());
-        wxCommandEvent changed(wxEVT_CHECKBOX, box->GetId());
-        changed.SetEventObject(box);
-        changed.SetInt(box->GetValue() ? 1 : 0);
-        box->GetEventHandler()->ProcessEvent(changed);
+        TapBox(box, "label-tap");
         return true;
     }
     return false;
+}
+
+// Marca ou desmarca a caixa e manda o mesmo evento de um clique; o evento
+// passa pelo guarda de repetição do filtro, que desfaz se for repetição.
+void NavToolsPanel::TapBox(wxCheckBox* box, const char* why) {
+    if (!box || !box->IsEnabled()) {
+        return;
+    }
+    box->SetValue(!box->GetValue());
+    if (auto* filter = static_cast<TouchPanelFilter*>(m_touch_log.get())) {
+        filter->Note(wxString::Format("%s set %s", why, box->GetValue() ? "checked" : "unchecked"));
+    }
+    wxCommandEvent changed(wxEVT_CHECKBOX, box->GetId());
+    changed.SetEventObject(box);
+    changed.SetInt(box->GetValue() ? 1 : 0);
+    box->GetEventHandler()->ProcessEvent(changed);
+}
+
+// Android: o painel não aparecia mudado (caixa marcada, rolagem) até ser
+// escondido e mostrado de novo. Depois de cada mudança: redesenho pelo wx e
+// pelo Qt e um movimento de 1 pixel e volta, que faz o Android recompor a
+// janela como o esconder e mostrar, sem piscar.
+void NavToolsPanel::RequestTouchRepaint() {
+    if (m_repaint_pending) {
+        return;
+    }
+    m_repaint_pending = true;
+    CallAfter([this] {
+        m_repaint_pending = false;
+        if (!IsShown()) {
+            return;
+        }
+        if (m_controls_scroll) {
+            m_controls_scroll->Refresh();
+        }
+        Refresh();
+        Update();
+#if defined(__WXQT__)
+        if (QWidget* widget = GetHandle()) {
+            widget->update();
+            widget->repaint();
+        }
+#endif
+        const wxPoint at = GetPosition();
+        // Para cima: o painel encosta embaixo na área útil.
+        Move(at.x, at.y - 1);
+        CallAfter([this, at] {
+            if (IsShown()) {
+                Move(at);
+            }
+        });
+        if (auto* filter = static_cast<TouchPanelFilter*>(m_touch_log.get())) {
+            filter->Note(wxString::Format("repaint at %d,%d", at.x, at.y));
+        }
+    });
 }
 
 wxSizer* NavToolsPanel::ContentSizer() const { return m_content_sizer ? m_content_sizer : GetSizer(); }
@@ -1541,7 +1642,7 @@ void NavToolsPanel::ScrollPage(int direction) {
     int vy = 0;
     m_controls_scroll->GetViewStart(&vx, &vy);
     m_controls_scroll->Scroll(-1, std::max(0, vy + direction * page));
-    m_controls_scroll->Refresh();
+    RequestTouchRepaint();
 }
 
 void NavToolsPanel::WrapTouchLabels(int width) {

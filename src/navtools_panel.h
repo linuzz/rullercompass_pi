@@ -109,6 +109,8 @@ private:
     wxCheckBox* AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap);
     void WrapTouchLabels(int width);
     bool TapLabel(wxWindow* label);
+    void TapBox(wxCheckBox* box, const char* why);
+    void RequestTouchRepaint();
     wxSizer* ContentSizer() const;
     void ScrollPage(int direction);
     void RebuildPencilList();
@@ -147,6 +149,7 @@ private:
     wxPanel* m_touch_bar = nullptr;
     wxBoxSizer* m_touch_outer = nullptr;
     wxBoxSizer* m_content_sizer = nullptr;
+    bool m_repaint_pending = false;
     wxPanel* m_controls = nullptr;
     wxPanel* m_marks_side = nullptr;
     wxScrolledWindow* m_marks_scroll = nullptr;
