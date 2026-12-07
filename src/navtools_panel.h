@@ -108,6 +108,7 @@ private:
     void ApplyTouchMarksLayout();
     wxCheckBox* AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap);
     void WrapTouchLabels(int width);
+    bool TapCheckLabel(const wxPoint& screen);
     void RebuildPencilList();
     void ApplyPencilList(const std::vector<PencilListEntry>& entries);
     const std::string* PencilIdOf(wxWindow* window) const;
@@ -135,6 +136,7 @@ private:
     wxButton* m_center_here = nullptr;
     wxButton* m_close = nullptr;
     std::vector<std::pair<wxStaticText*, wxString>> m_touch_labels;
+    std::vector<std::pair<wxStaticText*, wxCheckBox*>> m_label_boxes;
     wxWindow* m_controls_host = nullptr;
     wxScrolledWindow* m_controls_scroll = nullptr;
     // Android: registra no opencpn.log onde os toques chegam (diagnóstico).

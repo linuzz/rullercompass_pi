@@ -5,6 +5,7 @@
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
+#include "touch_scroll.h"
 
 #include <clocale>
 #include <cmath>
@@ -2357,6 +2358,40 @@ void TestTouchSizes() {
     EXPECT(sheet.find("QScrollBar:vertical { width: " + std::to_string(sizes.scroll_bar) + "px; }") != std::string::npos);
 }
 
+void TestTouchScroll() {
+    navtools::TouchScrollGesture g;
+    // Toque curto: dentro da folga não rola, e soltar é um toque.
+    navtools::TouchScrollDown(g, 1500, 0, 100);
+    EXPECT(navtools::TouchScrollMove(g, 1510, 53, 900) == -1);
+    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::Tap);
+    // As cópias repassadas às janelas-mãe não contam de novo.
+    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::None);
+
+    // Arrasto para cima: o conteúdo sobe (deslocamento cresce) junto com o dedo.
+    navtools::TouchScrollDown(g, 1800, 100, 200);
+    EXPECT(navtools::TouchScrollMove(g, 1700, 53, 900) == 200);
+    // Já rolando, voltar para dentro da folga continua rolando.
+    EXPECT(navtools::TouchScrollMove(g, 1790, 53, 900) == 110);
+    // Limites: nem acima do topo, nem abaixo do fim.
+    EXPECT(navtools::TouchScrollMove(g, 2500, 53, 900) == 0);
+    EXPECT(navtools::TouchScrollMove(g, 100, 53, 900) == 900);
+    EXPECT(navtools::TouchScrollUp(g) == navtools::TouchRelease::Drag);
+
+    // Cópia do mesmo "down" (mesmo instante) não reinicia o gesto.
+    navtools::TouchScrollDown(g, 1000, 0, 300);
+    EXPECT(navtools::TouchScrollMove(g, 900, 10, 500) == 100);
+    navtools::TouchScrollDown(g, 1009, 0, 300);
+    EXPECT(g.dragging && g.start_y == 1000);
+    // Toque novo depois de um "up" perdido recomeça.
+    navtools::TouchScrollDown(g, 400, 50, 301);
+    EXPECT(!g.dragging && g.start_y == 400 && g.start_offset == 50);
+    // Sem "down", mover não faz nada; conteúdo menor que a área não rola.
+    navtools::TouchScrollGesture idle;
+    EXPECT(navtools::TouchScrollMove(idle, 10, 5, 900) == -1);
+    navtools::TouchScrollDown(idle, 500, 0, 1);
+    EXPECT(navtools::TouchScrollMove(idle, 300, 5, -40) == 0);
+}
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -2381,6 +2416,7 @@ int main() {
     TestTouchLayout();
     TestDisplayScale();
     TestTouchSizes();
+    TestTouchScroll();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

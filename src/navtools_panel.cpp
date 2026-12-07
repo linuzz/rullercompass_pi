@@ -5,6 +5,7 @@
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
+#include "touch_scroll.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,7 @@
 #include <wx/log.h>
 #include <wx/panel.h>
 #include <wx/renderer.h>
+#include <wx/scrolbar.h>
 #include <wx/scrolwin.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
@@ -41,16 +43,6 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QWidget>
 
-// O OCPNAndroidCommon não traz qtbase/src/widgets/util, onde mora o
-// qscroller.h, mas o libQt5Widgets.so dele exporta
-// QScroller::grabGesture(QObject*, QScroller::ScrollerGestureType)
-// (_ZN9QScroller11grabGestureEP7QObjectNS_19ScrollerGestureTypeE). Só esta
-// função é usada; a declaração e a ordem do enum são as do Qt 5.
-class QScroller {
-public:
-    enum ScrollerGestureType { TouchGesture, LeftMouseButtonGesture, RightMouseButtonGesture, MiddleMouseButtonGesture };
-    static Qt::GestureType grabGesture(QObject* target, ScrollerGestureType gestureType = TouchGesture);
-};
 #endif
 
 // O wxQt 3.1.0 do OpenCPN Android não tem FromDIP. No wx 3.2 do desktop
@@ -98,18 +90,6 @@ void ApplyTouchStyle(wxWindow* window, double ui) {
 #else
     (void)window;
     (void)ui;
-#endif
-}
-
-// Rolagem com o dedo: o Qt só rola a área com a barra, a não ser que um
-// QScroller pegue o gesto. Toque curto continua chegando aos botões.
-void EnableFingerScroll(wxWindow* window) {
-#if defined(__WXQT__)
-    if (QWidget* widget = window ? window->GetHandle() : nullptr) {
-        QScroller::grabGesture(widget, QScroller::LeftMouseButtonGesture);
-    }
-#else
-    (void)window;
 #endif
 }
 
@@ -162,51 +142,168 @@ wxString ClassOf(const wxObject* object) {
     return info ? wxString(info->GetClassName()) : wxString("none");
 }
 
-// Diagnóstico do Android: as primeiras 120 entradas de toque e de clique de
-// botão vão para o opencpn.log, com o alvo, se ele está no painel e quem tem
-// a captura do mouse. Não muda o evento.
-class TouchEventLog : public wxEventFilter {
+// Android: o painel segue o dedo (o wxQt 3.1.0 não rola com arrasto) e o
+// toque curto sobre o texto de uma caixa de marcar a marca (o QLabel não
+// recebe o toque; ele chega à área de trás). Um clique que termina um
+// arrasto não vale. As primeiras 120 entradas de toque, botão e caixa vão
+// para o opencpn.log, para diagnóstico.
+class TouchPanelFilter : public wxEventFilter {
 public:
-    explicit TouchEventLog(wxWindow* panel) : m_panel(panel) {}
+    TouchPanelFilter(wxWindow* panel,
+                     std::function<wxScrolledWindow*()> scroller,
+                     std::function<bool(const wxPoint&)> on_tap,
+                     int slop_px)
+        : m_panel(panel), m_scroller(std::move(scroller)), m_on_tap(std::move(on_tap)), m_slop(slop_px) {}
 
     int FilterEvent(wxEvent& event) override {
-        if (m_left <= 0) {
-            return Event_Skip;
-        }
         const wxEventType type = event.GetEventType();
-        const char* what = nullptr;
-        if (type == wxEVT_LEFT_DOWN) {
-            what = "down";
-        } else if (type == wxEVT_LEFT_UP) {
-            what = "up";
-        } else if (type == wxEVT_BUTTON) {
-            what = "button";
-        } else if (type == wxEVT_CHECKBOX) {
-            what = "checkbox";
-        } else {
+        if (type == wxEVT_MOTION) {
+            OnMotion(static_cast<wxMouseEvent&>(event));
             return Event_Skip;
         }
-        --m_left;
+        if (type != wxEVT_LEFT_DOWN && type != wxEVT_LEFT_UP && type != wxEVT_BUTTON && type != wxEVT_CHECKBOX &&
+            type != wxEVT_TOGGLEBUTTON) {
+            return Event_Skip;
+        }
         wxWindow* target = wxDynamicCast(event.GetEventObject(), wxWindow);
-        bool inside = false;
-        for (wxWindow* w = target; w; w = w->GetParent()) {
-            if (w == m_panel) {
-                inside = true;
-                break;
+        const bool inside = IsInside(target, m_panel);
+        int result = Event_Skip;
+        const char* note = "";
+        if (type == wxEVT_LEFT_DOWN) {
+            OnDown(target, static_cast<wxMouseEvent&>(event));
+        } else if (type == wxEVT_LEFT_UP) {
+            if (OnUp(target, static_cast<wxMouseEvent&>(event))) {
+                note = " tap-label";
             }
+        } else if (inside && m_drag_ended) {
+            // O dedo arrastou o painel e soltou sobre um controle: não é clique.
+            if (type == wxEVT_CHECKBOX) {
+                if (auto* box = wxDynamicCast(target, wxCheckBox)) {
+                    box->SetValue(!box->GetValue());
+                }
+            }
+            result = Event_Processed;
+            note = " ignored-after-drag";
+            m_drag_ended = false;
         }
-        wxString where;
-        if (type == wxEVT_LEFT_DOWN || type == wxEVT_LEFT_UP) {
-            const wxMouseEvent& mouse = static_cast<const wxMouseEvent&>(event);
-            where = wxString::Format(" at %d,%d", mouse.GetX(), mouse.GetY());
-        }
-        wxLogMessage("navtools touch: %s on %s (%s)%s capture=%s", what, ClassOf(target),
-                     inside ? "panel" : "other", where, ClassOf(wxWindow::GetCapture()));
-        return Event_Skip;
+        Log(type, target, inside, event, note);
+        return result;
     }
 
 private:
+    static bool IsInside(wxWindow* window, wxWindow* ancestor) {
+        for (wxWindow* w = window; w; w = w->GetParent()) {
+            if (w == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    wxScrolledWindow* ScrollerFor(wxWindow* target) const {
+        wxScrolledWindow* scroller = m_scroller ? m_scroller() : nullptr;
+        if (!scroller || !target || wxDynamicCast(target, wxScrollBar) || !IsInside(target, scroller)) {
+            return nullptr;
+        }
+        return scroller;
+    }
+
+    static int OffsetOf(wxScrolledWindow* scroller) {
+        int ux = 0;
+        int uy = 0;
+        scroller->GetScrollPixelsPerUnit(&ux, &uy);
+        int vx = 0;
+        int vy = 0;
+        scroller->GetViewStart(&vx, &vy);
+        return vy * std::max(1, uy);
+    }
+
+    void OnDown(wxWindow* target, const wxMouseEvent& mouse) {
+        // Qualquer toque novo encerra a supressão do clique pós-arrasto.
+        m_drag_ended = false;
+        wxScrolledWindow* scroller = ScrollerFor(target);
+        if (!scroller) {
+            return;
+        }
+        const wxPoint screen = target->ClientToScreen(mouse.GetPosition());
+        navtools::TouchScrollDown(m_gesture, screen.y, OffsetOf(scroller), mouse.GetTimestamp());
+    }
+
+    void OnMotion(const wxMouseEvent& mouse) {
+        if (!m_gesture.down || !mouse.LeftIsDown()) {
+            return;
+        }
+        wxWindow* target = wxDynamicCast(mouse.GetEventObject(), wxWindow);
+        wxScrolledWindow* scroller = ScrollerFor(target);
+        if (!scroller) {
+            return;
+        }
+        const wxPoint screen = target->ClientToScreen(mouse.GetPosition());
+        const int max_offset = scroller->GetVirtualSize().GetHeight() - scroller->GetClientSize().GetHeight();
+        const int offset = navtools::TouchScrollMove(m_gesture, screen.y, m_slop, max_offset);
+        if (offset < 0) {
+            return;
+        }
+        int ux = 0;
+        int uy = 0;
+        scroller->GetScrollPixelsPerUnit(&ux, &uy);
+        const int unit = std::max(1, uy);
+        const int units = (offset + unit / 2) / unit;
+        int vx = 0;
+        int vy = 0;
+        scroller->GetViewStart(&vx, &vy);
+        if (units != vy) {
+            scroller->Scroll(-1, units);
+            scroller->Refresh();
+        }
+    }
+
+    bool OnUp(wxWindow* target, const wxMouseEvent& mouse) {
+        const navtools::TouchRelease release = navtools::TouchScrollUp(m_gesture);
+        if (release == navtools::TouchRelease::Drag) {
+            m_drag_ended = true;
+            return false;
+        }
+        if (release != navtools::TouchRelease::Tap || !target || !m_on_tap) {
+            return false;
+        }
+        // Na caixa, no botão e no campo o próprio controle trata o toque.
+        if (wxDynamicCast(target, wxCheckBox) || wxDynamicCast(target, wxButton) || wxDynamicCast(target, wxTextCtrl)) {
+            return false;
+        }
+        return m_on_tap(target->ClientToScreen(mouse.GetPosition()));
+    }
+
+    void Log(wxEventType type, wxWindow* target, bool inside, const wxEvent& event, const char* note) {
+        if (m_left <= 0) {
+            return;
+        }
+        --m_left;
+        const char* what = type == wxEVT_LEFT_DOWN  ? "down"
+                           : type == wxEVT_LEFT_UP  ? "up"
+                           : type == wxEVT_BUTTON   ? "button"
+                           : type == wxEVT_CHECKBOX ? "checkbox"
+                                                    : "toggle";
+        wxString detail;
+        if (type == wxEVT_LEFT_DOWN || type == wxEVT_LEFT_UP) {
+            const wxMouseEvent& mouse = static_cast<const wxMouseEvent&>(event);
+            detail = wxString::Format(" at %d,%d", mouse.GetX(), mouse.GetY());
+        }
+        if (auto* button = wxDynamicCast(target, wxButton)) {
+            detail += " \"" + button->GetLabel() + "\"";
+        } else if (auto* box = wxDynamicCast(target, wxCheckBox)) {
+            detail += box->GetValue() ? " checked" : " unchecked";
+        }
+        wxLogMessage("navtools touch: %s on %s (%s)%s%s capture=%s", what, ClassOf(target), inside ? "panel" : "other",
+                     detail, note, ClassOf(wxWindow::GetCapture()));
+    }
+
     wxWindow* m_panel = nullptr;
+    std::function<wxScrolledWindow*()> m_scroller;
+    std::function<bool(const wxPoint&)> m_on_tap;
+    int m_slop = 8;
+    navtools::TouchScrollGesture m_gesture;
+    bool m_drag_ended = false;
     int m_left = 120;
 };
 
@@ -816,15 +913,18 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     if (TouchLayout()) {
         // Antes dos filhos: o estilo vale para cada controle criado depois.
         ApplyTouchStyle(this, touch_ui);
-        m_touch_log = std::make_unique<TouchEventLog>(this);
+        m_touch_log = std::make_unique<TouchPanelFilter>(
+            this, [this] { return m_controls_scroll; },
+            [this](const wxPoint& screen) { return TapCheckLabel(screen); },
+            navtools::TouchPxInt(navtools::kTouchSlopMm, touch_ui));
         wxEvtHandler::AddFilter(m_touch_log.get());
     }
     auto* root = new wxBoxSizer(wxHORIZONTAL);
     wxWindow* controls_parent = this;
     if (TouchLayout()) {
         m_controls_scroll = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
-        m_controls_scroll->SetScrollRate(0, navtools::ScalePx(16, touch_ui));
-        EnableFingerScroll(m_controls_scroll);
+        // Passo de 1 px: o arrasto do dedo move o conteúdo junto, sem saltos.
+        m_controls_scroll->SetScrollRate(0, 1);
         // Redesenha depois de rolar: no aparelho ficavam restos da posição anterior.
         auto repaint = [this](wxScrollWinEvent& event) {
             event.Skip();
@@ -929,7 +1029,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     bearing_row->Add(m_ruler_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(bearing_row, 0, wxTOP, 2);
     m_bearing_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
-    sizer->Add(m_bearing_readout, 0, wxTOP, 2);
+    sizer->Add(m_bearing_readout, 0, TouchLayout() ? (wxTOP | wxEXPAND) : wxTOP, 2);
 
     sizer->AddSpacer(10);
 
@@ -958,7 +1058,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     radius_row->Add(m_compass_center, 0, wxALIGN_CENTER_VERTICAL);
     sizer->Add(radius_row, 0, wxTOP, 2);
     m_radius_readout = new wxStaticText(body, wxID_ANY, wxEmptyString);
-    sizer->Add(m_radius_readout, 0, wxTOP, 2);
+    sizer->Add(m_radius_readout, 0, TouchLayout() ? (wxTOP | wxEXPAND) : wxTOP, 2);
 
     m_quick = new wxButton(body, wxID_ANY, _("New ERBL"));
     m_quick->SetToolTip(_(
@@ -997,7 +1097,6 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     if (TouchLayout()) {
         const double ui = m_host ? m_host->UiScale() : 1.0;
         m_marks_scroll->SetMinSize(wxSize(navtools::ScalePx(140, ui), navtools::ScalePx(70, ui)));
-        EnableFingerScroll(m_marks_scroll);
     } else {
         m_marks_scroll->SetMinSize(FromDIP(wxSize(300, 180)));
     }
@@ -1122,6 +1221,29 @@ void NavToolsPanel::UpdateReadouts() {
     }
     if (m_radius_readout && m_radius) {
         m_radius_readout->SetLabel(U8(navtools::FormatRadiusNm(m_radius->GetValue()).c_str()));
+    }
+    if (!TouchLayout()) {
+        return;
+    }
+    // wxQt 3.1.0: o texto criado vazio guarda a largura de vazio e mostra só
+    // o primeiro caractere ("0", "2"). O mínimo acompanha o texto novo.
+    bool grew = false;
+    for (wxStaticText* readout : {m_bearing_readout, m_radius_readout}) {
+        if (!readout) {
+            continue;
+        }
+        readout->InvalidateBestSize();
+        const wxSize best = readout->GetBestSize();
+        if (best != readout->GetMinSize()) {
+            readout->SetMinSize(best);
+            grew = true;
+        }
+    }
+    if (grew && m_controls) {
+        m_controls->Layout();
+        if (m_controls_scroll) {
+            m_controls_scroll->FitInside();
+        }
     }
 }
 
@@ -1424,31 +1546,33 @@ wxCheckBox* NavToolsPanel::AddCheck(wxWindow* parent, wxSizer* sizer, const wxSt
     row->Add(box, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     row->Add(text, 1, wxALIGN_CENTER_VERTICAL);
     sizer->Add(row, 0, wxEXPAND | wxBOTTOM, bottom_gap);
-    // Só um toque marca: se o dedo andou (rolando o painel), não muda a caixa.
-    auto down = std::make_shared<wxPoint>(wxDefaultPosition);
-    const int slop = navtools::ScalePx(8, m_host ? m_host->UiScale() : 1.0);
-    text->Bind(wxEVT_LEFT_DOWN, [down](wxMouseEvent& event) {
-        *down = event.GetPosition();
-        event.Skip();
-    });
-    text->Bind(wxEVT_LEFT_UP, [box, down, slop](wxMouseEvent& event) {
-        const wxPoint start = *down;
-        *down = wxDefaultPosition;
-        if (!box->IsEnabled() || start == wxDefaultPosition) {
-            return;
+    m_touch_labels.emplace_back(text, label);
+    m_label_boxes.emplace_back(text, box);
+    return box;
+}
+
+// Toque curto (sem arrasto) na linha de uma caixa de marcar, fora da caixa:
+// marca ou desmarca como se fosse nela. Devolve true se tratou o toque.
+bool NavToolsPanel::TapCheckLabel(const wxPoint& screen) {
+    for (const auto& entry : m_label_boxes) {
+        wxStaticText* text = entry.first;
+        wxCheckBox* box = entry.second;
+        if (!text || !box || !box->IsEnabled() || !text->IsShownOnScreen()) {
+            continue;
         }
-        const wxPoint end = event.GetPosition();
-        if (std::abs(end.x - start.x) > slop || std::abs(end.y - start.y) > slop) {
-            return;
+        wxRect row = text->GetScreenRect().Union(box->GetScreenRect());
+        row.Inflate(0, 4);
+        if (!row.Contains(screen)) {
+            continue;
         }
         box->SetValue(!box->GetValue());
         wxCommandEvent changed(wxEVT_CHECKBOX, box->GetId());
         changed.SetEventObject(box);
         changed.SetInt(box->GetValue() ? 1 : 0);
         box->GetEventHandler()->ProcessEvent(changed);
-    });
-    m_touch_labels.emplace_back(text, label);
-    return box;
+        return true;
+    }
+    return false;
 }
 
 void NavToolsPanel::WrapTouchLabels(int width) {
