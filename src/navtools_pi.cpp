@@ -1,5 +1,6 @@
 #include "navtools_pi.h"
 
+#include "display_scale.h"
 #include "erbl_icon.h"
 #include "overlay_draw.h"
 #include "panel_layout.h"
@@ -7,11 +8,13 @@
 #include <wx/app.h>
 #include <wx/cursor.h>
 #include <wx/display.h>
+#include <wx/eventfilter.h>
 #include <wx/file.h>
 #include <wx/fileconf.h>
 #include <wx/filename.h>
 #include <wx/geometry.h>
 #include <wx/image.h>
+#include <wx/log.h>
 #include <wx/menu.h>
 #include <wx/timer.h>
 #include <wx/window.h>
@@ -24,6 +27,7 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -175,6 +179,81 @@ wxBitmap MakeErblBitmap() {
 #define NAVTOOLS_EXPORT __attribute__((visibility("default")))
 #endif
 
+// Android: dedo em vez de mouse. Alvos em milímetros e sem CaptureMouse: no
+// wxQt 3.1.0 o grabMouse do Qt fica preso se o soltar do dedo não chega ao
+// plugin, e aí nenhum toque alcança o painel. O Qt já entrega o arrasto ao
+// widget que recebeu o toque, sem captura.
+#if defined(__OCPN__ANDROID__)
+constexpr bool kTouchInput = true;
+#else
+constexpr bool kTouchInput = false;
+#endif
+
+navtools::HitThresholds HitFor(double ui) { return kTouchInput ? navtools::TouchHit(ui) : navtools::ScaledHit(ui); }
+
+double SnapPxFor(double ui) {
+    return kTouchInput ? navtools::TouchPx(navtools::kTouchSnapMm, ui) : navtools::kSnapThresholdPx * ui;
+}
+
+double SlopPxFor(double ui) {
+    return kTouchInput ? navtools::TouchPx(navtools::kTouchSlopMm, ui) : navtools::kAreaDragSlopPx * ui;
+}
+
+// OpenCPN Android: o glChartCanvas arrasta a carta pelo evento de gesto do
+// wxQt do OpenCPN (wxEVT_QT_PANGESTURE = wxEVT_USER_FIRST) e dá zoom pelo
+// de pinça (wxEVT_QT_PINCHGESTURE = wxEVT_USER_FIRST + 1), em
+// wx/qt/private/wxQtGesture.h do OCPNAndroidCommon. Esses eventos não passam
+// pelo MouseEventHook, e com o gesto ativo a carta para de mandar o toque ao
+// plugin: a linha andava um instante e depois a carta inteira ia junto.
+// Enquanto o plugin arrasta a régua, o compasso ou a seleção, o gesto é
+// descartado; fora disso a carta arrasta e dá zoom como sempre.
+class ChartGestureBlock : public wxEventFilter {
+public:
+    explicit ChartGestureBlock(std::function<bool()> dragging) : m_dragging(std::move(dragging)) {}
+
+    int FilterEvent(wxEvent& event) override {
+        const wxEventType type = event.GetEventType();
+        if (type != wxEVT_USER_FIRST && type != wxEVT_USER_FIRST + 1) {
+            return Event_Skip;
+        }
+        if (!m_dragging || !m_dragging()) {
+            return Event_Skip;
+        }
+        // Contado aqui e registrado numa linha só, no fim do arrasto.
+        ++m_blocked;
+        return Event_Processed;
+    }
+
+    int TakeBlocked() { return std::exchange(m_blocked, 0); }
+
+private:
+    std::function<bool()> m_dragging;
+    int m_blocked = 0;
+};
+
+const char* DragName(navtools::DragTarget target) {
+    switch (target) {
+    case navtools::DragTarget::Ruler:
+        return "line";
+    case navtools::DragTarget::CompassCenter:
+        return "centre";
+    case navtools::DragTarget::CompassRing:
+        return "circle";
+    default:
+        return "none";
+    }
+}
+
+// Android: começo e fim de cada arrasto no opencpn.log, para comparar com a
+// gravação da tela. No máximo 400 linhas.
+int g_drag_log_left = 400;
+
+void CaptureForDrag(wxWindow* window) {
+    if (!kTouchInput && window && !window->HasCapture()) {
+        window->CaptureMouse();
+    }
+}
+
 }  // namespace
 
 struct ChartLockTimer : wxEvtHandler {
@@ -208,6 +287,10 @@ navtools_pi::navtools_pi(void* plugin_manager) : opencpn_plugin_118(plugin_manag
 navtools_pi::~navtools_pi() {
     m_shutting_down = true;
     StopChartLockTimer();
+    if (m_gesture_block) {
+        wxEvtHandler::RemoveFilter(m_gesture_block.get());
+        m_gesture_block.reset();
+    }
 }
 
 int navtools_pi::Init() {
@@ -224,6 +307,12 @@ int navtools_pi::Init() {
     if (m_center_dividers_id < 0) {
         delete item;
     }
+    if (kTouchInput && !m_gesture_block) {
+        m_gesture_block = std::make_unique<ChartGestureBlock>([this] {
+            return m_drag != navtools::DragTarget::None || m_area.phase == navtools::AreaPhase::Down;
+        });
+        wxEvtHandler::AddFilter(m_gesture_block.get());
+    }
     return WANTS_OVERLAY_CALLBACK | WANTS_OPENGL_OVERLAY_CALLBACK | WANTS_MOUSE_EVENTS | WANTS_KEYBOARD_EVENTS |
            WANTS_CONFIG | INSTALLS_TOOLBAR_TOOL | WANTS_LATE_INIT | WANTS_CURSOR_LATLON | INSTALLS_CONTEXTMENU_ITEMS |
            WANTS_NMEA_EVENTS;
@@ -231,6 +320,10 @@ int navtools_pi::Init() {
 
 bool navtools_pi::DeInit() {
     m_shutting_down = true;
+    if (m_gesture_block) {
+        wxEvtHandler::RemoveFilter(m_gesture_block.get());
+        m_gesture_block.reset();
+    }
     if (m_center_dividers_id >= 0) {
         RemoveCanvasContextMenuItem(m_center_dividers_id);
         m_center_dividers_id = -1;
@@ -264,7 +357,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 12; }
+int navtools_pi::GetPlugInVersionPatch() { return 18; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -358,15 +451,15 @@ bool navtools_pi::RenderOverlay(wxDC& dc, PlugIn_ViewPort* viewport) {
     bool drew = false;
     const navtools::PencilDraw pencil = MakePencil(*viewport);
     if (!pencil.empty()) {
-        navtools::DrawPencilDC(dc, pencil, SchemeFrom(m_scheme), LabelFont());
+        navtools::DrawPencilDC(dc, pencil, SchemeFrom(m_scheme), LabelFont(), UiScale());
         drew = true;
     }
     if (m_ruler_enabled || m_compass_enabled) {
-        navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont());
+        navtools::DrawOverlayDC(dc, MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), UiScale());
         drew = true;
     }
     if (m_area_preview) {
-        navtools::DrawSelectionBoxDC(dc, m_area_rect, SchemeFrom(m_scheme));
+        navtools::DrawSelectionBoxDC(dc, m_area_rect, SchemeFrom(m_scheme), UiScale());
         drew = true;
     }
     return drew;
@@ -380,15 +473,18 @@ bool navtools_pi::RenderGLOverlay(wxGLContext*, PlugIn_ViewPort* viewport) {
     bool drew = false;
     const navtools::PencilDraw pencil = MakePencil(*viewport);
     if (!pencil.empty()) {
-        navtools::DrawPencilGL(pencil, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        navtools::DrawPencilGL(pencil, SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height,
+                               UiScale());
         drew = true;
     }
     if (m_ruler_enabled || m_compass_enabled) {
-        navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width, viewport->pix_height);
+        navtools::DrawOverlayGL(MakeModel(*viewport), SchemeFrom(m_scheme), LabelFont(), viewport->pix_width,
+                                viewport->pix_height, UiScale());
         drew = true;
     }
     if (m_area_preview) {
-        navtools::DrawSelectionBoxGL(m_area_rect, SchemeFrom(m_scheme), viewport->pix_width, viewport->pix_height);
+        navtools::DrawSelectionBoxGL(m_area_rect, SchemeFrom(m_scheme), viewport->pix_width, viewport->pix_height,
+                                     UiScale());
         drew = true;
     }
     return drew;
@@ -477,11 +573,15 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
             CancelDrag(true);
         }
         navtools::OverlayModel model = MakeModel(*viewport);
-        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse);
+        const navtools::DragTarget hit = navtools::HitTestOverlay(model, mouse, HitFor(UiScale()));
         if (hit == navtools::DragTarget::None) {
             return false;
         }
         m_drag = hit;
+        if (kTouchInput && g_drag_log_left > 0) {
+            --g_drag_log_left;
+            wxLogMessage("navtools drag: %s started at %d,%d", DragName(hit), event.GetX(), event.GetY());
+        }
         m_grab_px = mouse;
         m_grab_ll = hit == navtools::DragTarget::Ruler ? m_ruler_anchor : m_compass_center;
         m_grab_anchor_px = ProjectLatLon(const_cast<PlugIn_ViewPort*>(viewport), m_grab_ll);
@@ -492,10 +592,7 @@ bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
         } else {
             m_grab_distance_nm = 0;
         }
-        wxWindow* canvas = Canvas();
-        if (canvas && !canvas->HasCapture()) {
-            canvas->CaptureMouse();
-        }
+        CaptureForDrag(Canvas());
         return true;
     }
 
@@ -1205,6 +1302,7 @@ navtools::OverlayModel navtools_pi::MakeModel(const PlugIn_ViewPort& viewport) c
     frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
     frame.view_scale_ppm = viewport.view_scale_ppm;
     frame.rotation_rad = viewport.rotation;
+    frame.ui_scale = UiScale();
 
     PlugIn_ViewPort copy = viewport;
     // GetDoubleCanvasPixLL projeta a âncora da régua sem arredondar para wxPoint.
@@ -1275,7 +1373,25 @@ double navtools_pi::ClickRadiusPx() const {
         ppi = size.GetHeight() > 0 ? static_cast<double>(size.GetHeight()) : static_cast<double>(size.GetWidth());
     }
 #endif
+#if defined(__OCPN__ANDROID__)
+    // Sem PPI no wxQt: a densidade vem da escala da tela (96 dpi vezes a escala).
+    ppi = 96.0 * UiScale();
+    scale = 1.0;
+#endif
     return navtools::PencilClickRadiusPx(ppi, scale);
+}
+
+// Desktop: 1, para nada mudar. Android: tamanho físico do desktop a 96 dpi,
+// pela largura em pixels e em milímetros que o OpenCPN mede da tela.
+double navtools_pi::UiScale() const {
+#if defined(__OCPN__ANDROID__)
+    int width_px = 0;
+    int height_px = 0;
+    wxDisplaySize(&width_px, &height_px);
+    return navtools::TouchScaleFromDisplayDims(width_px, height_px, PlugInGetDisplaySizeMM());
+#else
+    return 1.0;
+#endif
 }
 
 void navtools_pi::CommitAreaSelection(bool circle, navtools::Vec2 point, navtools::RectD rect) {
@@ -1329,9 +1445,11 @@ void navtools_pi::UpdatePencilHover(const wxMouseEvent& event) {
     frame.bounds = {0, 0, static_cast<double>(viewport->pix_width), static_cast<double>(viewport->pix_height)};
     frame.view_scale_ppm = viewport->view_scale_ppm;
     frame.rotation_rad = viewport->rotation;
+    frame.ui_scale = UiScale();
     PlugIn_ViewPort copy = *viewport;
     const navtools::PencilHit hit = navtools::HitTestPencilMarks(
-        m_pencil_marks, mouse, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); });
+        m_pencil_marks, mouse, frame, [&copy](navtools::LatLon point) { return ProjectLatLon(&copy, point); },
+        navtools::kPencilHoverPx * UiScale());
     const bool moved = std::hypot(mouse.x - m_hover_px.x, mouse.y - m_hover_px.y) > 1.0;
     if (hit.hit == m_hover_on && hit.text == m_hover_text && hit.id == m_hover_id && !(hit.hit && moved)) {
         return;
@@ -1361,11 +1479,12 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     }
     if (event.LeftDown() || event.LeftDClick()) {
         const navtools::AreaUpdate update =
-            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse);
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerDown, mouse,
+                                         SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = false;
         wxWindow* canvas = Canvas();
-        if (canvas && !canvas->HasCapture()) {
+        if (!kTouchInput && canvas && !canvas->HasCapture()) {
             canvas->CaptureMouse();
             m_area_captured = true;
         }
@@ -1373,7 +1492,8 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
     }
     if (m_area.phase == navtools::AreaPhase::Down && (event.Dragging() || event.LeftIsDown())) {
         const navtools::AreaUpdate update =
-            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse);
+            navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerMove, mouse,
+                                         SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = update.preview;
         if (update.preview) {
@@ -1383,7 +1503,8 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
         return true;
     }
     if (event.LeftUp() && m_area.phase == navtools::AreaPhase::Down) {
-        const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse);
+        const navtools::AreaUpdate update = navtools::AdvanceAreaGesture(m_area, navtools::AreaEvent::PointerUp, mouse,
+                                                                                 SlopPxFor(UiScale()));
         m_area = update.gesture;
         m_area_preview = false;
         ReleaseAreaCapture();
@@ -1417,6 +1538,7 @@ navtools::PencilDraw navtools_pi::MakePencil(const PlugIn_ViewPort& viewport) co
     frame.bounds = {0, 0, static_cast<double>(viewport.pix_width), static_cast<double>(viewport.pix_height)};
     frame.view_scale_ppm = viewport.view_scale_ppm;
     frame.rotation_rad = viewport.rotation;
+    frame.ui_scale = UiScale();
     PlugIn_ViewPort copy = viewport;
     navtools::PencilDraw draw = navtools::ProjectPencilMarks(m_pencil_marks, frame, [&copy](navtools::LatLon point) {
         return ProjectLatLon(&copy, point);
@@ -1438,11 +1560,11 @@ navtools::LatLon navtools_pi::SnapDrag(navtools::DragTarget target,
     };
     if (target == navtools::DragTarget::Ruler) {
         return navtools::SnapRulerToCompass(proposed, m_bearing_deg, m_compass_center, m_radius_nm, project, unproject,
-                                            viewport.rotation);
+                                            viewport.rotation, SnapPxFor(UiScale()));
     }
     if (target == navtools::DragTarget::CompassCenter) {
         return navtools::SnapCompassToRuler(proposed, m_radius_nm, m_ruler_anchor, m_bearing_deg, project, unproject,
-                                            viewport.rotation);
+                                            viewport.rotation, SnapPxFor(UiScale()));
     }
     return proposed;
 }
@@ -1461,7 +1583,14 @@ void navtools_pi::CancelDrag(bool save) {
     if (m_drag == navtools::DragTarget::None) {
         return;
     }
+    const navtools::DragTarget ended = m_drag;
     m_drag = navtools::DragTarget::None;
+    if (kTouchInput && g_drag_log_left > 0) {
+        --g_drag_log_left;
+        const int blocked = m_gesture_block ? static_cast<ChartGestureBlock*>(m_gesture_block.get())->TakeBlocked() : 0;
+        wxLogMessage("navtools drag: %s ended, bearing %.1f radius %.2f, chart pan blocked %d", DragName(ended),
+                     m_bearing_deg, m_radius_nm, blocked);
+    }
     wxWindow* canvas = Canvas();
     if (canvas && canvas->HasCapture()) {
         canvas->ReleaseMouse();

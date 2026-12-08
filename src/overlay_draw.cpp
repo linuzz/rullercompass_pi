@@ -40,6 +40,16 @@ struct Palette {
     wxColour halo;
 };
 
+// Escala de densidade de tela (Android). Valor inválido volta a 1.0, o desktop.
+double SafeScale(double scale) { return std::isfinite(scale) && scale > 0.0 ? scale : 1.0; }
+
+// Pixels inteiros (wxPen, margens, raios): arredonda e nunca fica abaixo de 1.
+int ScaledPx(int value, double scale) {
+    return std::max(1, static_cast<int>(std::lround(static_cast<double>(value) * SafeScale(scale))));
+}
+
+float ScaledWidth(float value, double scale) { return value * static_cast<float>(SafeScale(scale)); }
+
 Palette PaletteFor(ChartScheme scheme) {
     switch (scheme) {
         case ChartScheme::Night:
@@ -55,7 +65,8 @@ Palette PaletteFor(ChartScheme scheme) {
     }
 }
 
-void DrawLabel(wxDC& dc, const wxString& text, int x, int y, const wxFont& font, const Palette& colors) {
+void DrawLabel(wxDC& dc, const wxString& text, int x, int y, const wxFont& font, const Palette& colors,
+               double scale) {
     if (text.empty()) {
         return;
     }
@@ -63,32 +74,32 @@ void DrawLabel(wxDC& dc, const wxString& text, int x, int y, const wxFont& font,
     wxCoord width = 0;
     wxCoord height = 0;
     dc.GetTextExtent(text, &width, &height);
-    const int pad = 3;
+    const int pad = ScaledPx(3, scale);
     dc.SetPen(wxPen(colors.text));
     dc.SetBrush(wxBrush(colors.label_bg));
-    dc.DrawRoundedRectangle(x, y, width + pad * 2, height + pad * 2, 3);
+    dc.DrawRoundedRectangle(x, y, width + pad * 2, height + pad * 2, ScaledPx(3, scale));
     dc.SetTextForeground(colors.text);
     dc.SetBackgroundMode(wxTRANSPARENT);
     dc.DrawText(text, x + pad, y + pad);
 }
 
-void DrawSegment(wxDC& dc, Vec2 a, Vec2 b, const wxColour& color, const wxColour& halo) {
+void DrawSegment(wxDC& dc, Vec2 a, Vec2 b, const wxColour& color, const wxColour& halo, double scale) {
     const wxPoint pa(static_cast<int>(std::lround(a.x)), static_cast<int>(std::lround(a.y)));
     const wxPoint pb(static_cast<int>(std::lround(b.x)), static_cast<int>(std::lround(b.y)));
-    dc.SetPen(wxPen(halo, 4));
+    dc.SetPen(wxPen(halo, ScaledPx(4, scale)));
     dc.DrawLine(pa, pb);
-    dc.SetPen(wxPen(color, 2));
+    dc.SetPen(wxPen(color, ScaledPx(2, scale)));
     dc.DrawLine(pa, pb);
 }
 
-void DrawCross(wxDC& dc, Vec2 center, const wxColour& color, const wxColour& halo) {
+void DrawCross(wxDC& dc, Vec2 center, const wxColour& color, const wxColour& halo, double scale) {
     const int x = static_cast<int>(std::lround(center.x));
     const int y = static_cast<int>(std::lround(center.y));
-    const int arm = 8;
-    dc.SetPen(wxPen(halo, 4));
+    const int arm = ScaledPx(8, scale);
+    dc.SetPen(wxPen(halo, ScaledPx(4, scale)));
     dc.DrawLine(x - arm, y, x + arm, y);
     dc.DrawLine(x, y - arm, x, y + arm);
-    dc.SetPen(wxPen(color, 2));
+    dc.SetPen(wxPen(color, ScaledPx(2, scale)));
     dc.DrawLine(x - arm, y, x + arm, y);
     dc.DrawLine(x, y - arm, x, y + arm);
 }
@@ -127,7 +138,7 @@ struct LabelBitmap {
     std::vector<unsigned char> rgba;
 };
 
-LabelBitmap RasterizeLabel(const wxString& text, const wxFont& font, const Palette& colors) {
+LabelBitmap RasterizeLabel(const wxString& text, const wxFont& font, const Palette& colors, double scale) {
     LabelBitmap image;
     if (text.empty()) {
         return image;
@@ -139,9 +150,58 @@ LabelBitmap RasterizeLabel(const wxString& text, const wxFont& font, const Palet
     wxCoord text_h = 0;
     dc.GetTextExtent(text, &text_w, &text_h);
     dc.SelectObject(wxNullBitmap);
-    const int pad = 3;
-    image.width = std::max(1, static_cast<int>(text_w) + pad * 2);
-    image.height = std::max(1, static_cast<int>(text_h) + pad * 2);
+    const int pad = ScaledPx(3, scale);
+
+    // No wxQt (Android) o GetTextExtent devolve menos do que o DrawText pinta, e o
+    // texto saía cortado ("2 N"). Desenha primeiro num bitmap folgado, procura a
+    // tinta de verdade e só então monta a caixinha com o tamanho certo.
+    int font_px = font.GetPixelSize().GetHeight();
+    if (font_px <= 0) {
+        font_px = std::max(1, static_cast<int>(text_h));
+    }
+    const int big_w = std::max(static_cast<int>(text_w) * 2 + pad * 2, font_px * 4);
+    const int big_h = std::max(static_cast<int>(text_h) * 2 + pad * 2, font_px * 4);
+    // Região que a tinta ocupa, relativa ao ponto de desenho do texto. Começa na
+    // caixa medida; só cresce se houver tinta fora dela (desktop fica igual).
+    int ink_x0 = 0;
+    int ink_y0 = 0;
+    int ink_x1 = static_cast<int>(text_w);
+    int ink_y1 = static_cast<int>(text_h);
+#if defined(__OCPN__ANDROID__) || defined(__WXQT__)
+    {
+        wxBitmap big(big_w, big_h, 24);
+        dc.SelectObject(big);
+        dc.SetBackground(wxBrush(colors.label_bg));
+        dc.Clear();
+        dc.SetTextForeground(colors.text);
+        dc.DrawText(text, pad, pad);
+        dc.SelectObject(wxNullBitmap);
+        wxImage scan = big.ConvertToImage();
+        const unsigned char* px = scan.GetData();
+        if (px && scan.GetWidth() == big_w && scan.GetHeight() == big_h) {
+            const unsigned char bg_r = colors.label_bg.Red();
+            const unsigned char bg_g = colors.label_bg.Green();
+            const unsigned char bg_b = colors.label_bg.Blue();
+            for (int row = 0; row < big_h; ++row) {
+                for (int col = 0; col < big_w; ++col) {
+                    const unsigned char* p = px + (static_cast<size_t>(row) * big_w + col) * 3;
+                    if (p[0] == bg_r && p[1] == bg_g && p[2] == bg_b) {
+                        continue;
+                    }
+                    ink_x0 = std::min(ink_x0, col - pad);
+                    ink_y0 = std::min(ink_y0, row - pad);
+                    ink_x1 = std::max(ink_x1, col - pad + 1);
+                    ink_y1 = std::max(ink_y1, row - pad + 1);
+                }
+            }
+        }
+    }
+#else
+    (void)big_w;
+    (void)big_h;
+#endif
+    image.width = std::max(1, (ink_x1 - ink_x0) + pad * 2);
+    image.height = std::max(1, (ink_y1 - ink_y0) + pad * 2);
 
     wxBitmap bitmap(image.width, image.height, 24);
     dc.SelectObject(bitmap);
@@ -149,9 +209,9 @@ LabelBitmap RasterizeLabel(const wxString& text, const wxFont& font, const Palet
     dc.Clear();
     dc.SetPen(wxPen(colors.text));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
-    dc.DrawRoundedRectangle(0, 0, image.width, image.height, 3);
+    dc.DrawRoundedRectangle(0, 0, image.width, image.height, ScaledPx(3, scale));
     dc.SetTextForeground(colors.text);
-    dc.DrawText(text, pad, pad);
+    dc.DrawText(text, pad - ink_x0, pad - ink_y0);
     dc.SelectObject(wxNullBitmap);
 
     wxImage raw = bitmap.ConvertToImage();
@@ -173,8 +233,8 @@ LabelBitmap RasterizeLabel(const wxString& text, const wxFont& font, const Palet
 
 #if !defined(NAVTOOLS_GLES2)
 
-void DrawGlLabel(const wxString& text, int x, int y, const wxFont& font, const Palette& colors) {
-    const LabelBitmap image = RasterizeLabel(text, font, colors);
+void DrawGlLabel(const wxString& text, int x, int y, const wxFont& font, const Palette& colors, double scale) {
+    const LabelBitmap image = RasterizeLabel(text, font, colors, scale);
     if (image.width <= 0 || image.rgba.empty()) {
         return;
     }
@@ -448,8 +508,8 @@ void DrawGlesPieces(const std::vector<ScreenPolyline>& pieces, const wxColour& c
     }
 }
 
-void DrawGlesLabel(const wxString& text, int x, int y, const wxFont& font, const Palette& colors) {
-    const LabelBitmap image = RasterizeLabel(text, font, colors);
+void DrawGlesLabel(const wxString& text, int x, int y, const wxFont& font, const Palette& colors, double scale) {
+    const LabelBitmap image = RasterizeLabel(text, font, colors, scale);
     if (image.width <= 0 || image.rgba.empty()) {
         return;
     }
@@ -580,36 +640,39 @@ private:
 
 }  // namespace
 
-void DrawOverlayDC(wxDC& dc, const OverlayModel& model, ChartScheme scheme, const wxFont& font) {
+void DrawOverlayDC(wxDC& dc, const OverlayModel& model, ChartScheme scheme, const wxFont& font, double scale) {
     const Palette colors = PaletteFor(scheme);
     if (model.compass_visible) {
         for (const ScreenPolyline& part : model.compass_parts) {
             for (size_t i = 1; i < part.points.size(); ++i) {
-                DrawSegment(dc, part.points[i - 1], part.points[i], colors.compass, colors.halo);
+                DrawSegment(dc, part.points[i - 1], part.points[i], colors.compass, colors.halo, scale);
             }
         }
         if (model.compass_center_on_screen) {
-            DrawCross(dc, model.compass_center, colors.compass, colors.halo);
+            DrawCross(dc, model.compass_center, colors.compass, colors.halo, scale);
         }
     }
     if (model.ruler_visible) {
-        DrawSegment(dc, model.ruler_a, model.ruler_b, colors.ruler, colors.halo);
+        DrawSegment(dc, model.ruler_a, model.ruler_b, colors.ruler, colors.halo, scale);
     }
     if (model.compass_visible) {
         DrawLabel(dc, wxString::FromUTF8(model.compass_label.c_str()), static_cast<int>(std::lround(model.compass_label_px.x)),
-                  static_cast<int>(std::lround(model.compass_label_px.y)), font, colors);
+                  static_cast<int>(std::lround(model.compass_label_px.y)), font, colors, scale);
     }
     if (model.ruler_visible) {
         DrawLabel(dc, wxString::FromUTF8(model.ruler_label.c_str()), static_cast<int>(std::lround(model.ruler_label_px.x)),
-                  static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors);
+                  static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors, scale);
     }
 }
 
-void DrawOverlayGL(const OverlayModel& model, ChartScheme scheme, const wxFont& font, int width, int height) {
+void DrawOverlayGL(const OverlayModel& model, ChartScheme scheme, const wxFont& font, int width, int height, double scale) {
     if (width <= 0 || height <= 0) {
         return;
     }
     const Palette colors = PaletteFor(scheme);
+    const float halo_w = ScaledWidth(4.f, scale);
+    const float ink_w = ScaledWidth(2.f, scale);
+    const double arm = 8.0 * SafeScale(scale);
 #if defined(NAVTOOLS_GLES2)
     GlesRestore restore(width, height);
     if (!restore.ready()) {
@@ -622,57 +685,57 @@ void DrawOverlayGL(const OverlayModel& model, ChartScheme scheme, const wxFont& 
         for (const ScreenPolyline& part : model.compass_parts) {
             for (size_t i = 1; i < part.points.size(); ++i) {
 #if defined(NAVTOOLS_GLES2)
-                DrawGlesStroke(part.points[i - 1], part.points[i], colors.halo, 4.f);
+                DrawGlesStroke(part.points[i - 1], part.points[i], colors.halo, halo_w);
 #else
-                GlSegment(part.points[i - 1], part.points[i], colors.halo, 4.f);
+                GlSegment(part.points[i - 1], part.points[i], colors.halo, halo_w);
 #endif
             }
 #if defined(NAVTOOLS_GLES2)
-            DrawGlesPolyline(part, colors.compass, 2.f);
+            DrawGlesPolyline(part, colors.compass, ink_w);
 #else
-            GlPolyline(part, colors.compass, 2.f);
+            GlPolyline(part, colors.compass, ink_w);
 #endif
         }
         if (model.compass_center_on_screen) {
             const Vec2 c = model.compass_center;
 #if defined(NAVTOOLS_GLES2)
-            DrawGlesStroke({c.x - 8, c.y}, {c.x + 8, c.y}, colors.halo, 4.f);
-            DrawGlesStroke({c.x, c.y - 8}, {c.x, c.y + 8}, colors.halo, 4.f);
-            DrawGlesStroke({c.x - 8, c.y}, {c.x + 8, c.y}, colors.compass, 2.f);
-            DrawGlesStroke({c.x, c.y - 8}, {c.x, c.y + 8}, colors.compass, 2.f);
+            DrawGlesStroke({c.x - arm, c.y}, {c.x + arm, c.y}, colors.halo, halo_w);
+            DrawGlesStroke({c.x, c.y - arm}, {c.x, c.y + arm}, colors.halo, halo_w);
+            DrawGlesStroke({c.x - arm, c.y}, {c.x + arm, c.y}, colors.compass, ink_w);
+            DrawGlesStroke({c.x, c.y - arm}, {c.x, c.y + arm}, colors.compass, ink_w);
 #else
-            GlSegment({c.x - 8, c.y}, {c.x + 8, c.y}, colors.halo, 4.f);
-            GlSegment({c.x, c.y - 8}, {c.x, c.y + 8}, colors.halo, 4.f);
-            GlSegment({c.x - 8, c.y}, {c.x + 8, c.y}, colors.compass, 2.f);
-            GlSegment({c.x, c.y - 8}, {c.x, c.y + 8}, colors.compass, 2.f);
+            GlSegment({c.x - arm, c.y}, {c.x + arm, c.y}, colors.halo, halo_w);
+            GlSegment({c.x, c.y - arm}, {c.x, c.y + arm}, colors.halo, halo_w);
+            GlSegment({c.x - arm, c.y}, {c.x + arm, c.y}, colors.compass, ink_w);
+            GlSegment({c.x, c.y - arm}, {c.x, c.y + arm}, colors.compass, ink_w);
 #endif
         }
     }
     if (model.ruler_visible) {
 #if defined(NAVTOOLS_GLES2)
-        DrawGlesStroke(model.ruler_a, model.ruler_b, colors.halo, 4.f);
-        DrawGlesStroke(model.ruler_a, model.ruler_b, colors.ruler, 2.f);
+        DrawGlesStroke(model.ruler_a, model.ruler_b, colors.halo, halo_w);
+        DrawGlesStroke(model.ruler_a, model.ruler_b, colors.ruler, ink_w);
 #else
-        GlSegment(model.ruler_a, model.ruler_b, colors.halo, 4.f);
-        GlSegment(model.ruler_a, model.ruler_b, colors.ruler, 2.f);
+        GlSegment(model.ruler_a, model.ruler_b, colors.halo, halo_w);
+        GlSegment(model.ruler_a, model.ruler_b, colors.ruler, ink_w);
 #endif
     }
     if (model.compass_visible) {
 #if defined(NAVTOOLS_GLES2)
         DrawGlesLabel(wxString::FromUTF8(model.compass_label.c_str()), static_cast<int>(std::lround(model.compass_label_px.x)),
-                      static_cast<int>(std::lround(model.compass_label_px.y)), font, colors);
+                      static_cast<int>(std::lround(model.compass_label_px.y)), font, colors, scale);
 #else
         DrawGlLabel(wxString::FromUTF8(model.compass_label.c_str()), static_cast<int>(std::lround(model.compass_label_px.x)),
-                    static_cast<int>(std::lround(model.compass_label_px.y)), font, colors);
+                    static_cast<int>(std::lround(model.compass_label_px.y)), font, colors, scale);
 #endif
     }
     if (model.ruler_visible) {
 #if defined(NAVTOOLS_GLES2)
         DrawGlesLabel(wxString::FromUTF8(model.ruler_label.c_str()), static_cast<int>(std::lround(model.ruler_label_px.x)),
-                      static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors);
+                      static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors, scale);
 #else
         DrawGlLabel(wxString::FromUTF8(model.ruler_label.c_str()), static_cast<int>(std::lround(model.ruler_label_px.x)),
-                    static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors);
+                    static_cast<int>(std::lround(model.ruler_label_px.y)), font, colors, scale);
 #endif
     }
 }
@@ -698,30 +761,32 @@ Palette PaletteFromPencil(const PencilPalette& pencil) {
     return {ink, ink, RgbColour(pencil.text), RgbColour(pencil.label_bg), RgbColour(pencil.halo)};
 }
 
-void DrawPieces(wxDC& dc, const std::vector<ScreenPolyline>& pieces, const wxColour& color, const wxColour& halo) {
+void DrawPieces(wxDC& dc, const std::vector<ScreenPolyline>& pieces, const wxColour& color, const wxColour& halo,
+                double scale) {
     for (const ScreenPolyline& part : pieces) {
         for (size_t i = 1; i < part.points.size(); ++i) {
-            DrawSegment(dc, part.points[i - 1], part.points[i], color, halo);
+            DrawSegment(dc, part.points[i - 1], part.points[i], color, halo, scale);
         }
     }
 }
 
 }  // namespace
 
-void DrawPencilDC(wxDC& dc, const PencilDraw& draw, ChartScheme scheme, const wxFont& font) {
+void DrawPencilDC(wxDC& dc, const PencilDraw& draw, ChartScheme scheme, const wxFont& font, double scale) {
     if (draw.empty()) {
         return;
     }
     const Palette colors = PaletteFromPencil(PencilPaletteFor(PencilSchemeFor(scheme)));
-    DrawPieces(dc, draw.solid, colors.ruler, colors.halo);
-    DrawPieces(dc, draw.dashed, colors.ruler, colors.halo);
+    DrawPieces(dc, draw.solid, colors.ruler, colors.halo, scale);
+    DrawPieces(dc, draw.dashed, colors.ruler, colors.halo, scale);
     for (const PencilDrawLabel& label : draw.labels) {
         DrawLabel(dc, wxString::FromUTF8(label.text.c_str()), static_cast<int>(std::lround(label.px.x)),
-                  static_cast<int>(std::lround(label.px.y)), font, colors);
+                  static_cast<int>(std::lround(label.px.y)), font, colors, scale);
     }
 }
 
-void DrawPencilGL(const PencilDraw& draw, ChartScheme scheme, const wxFont& font, int width, int height) {
+void DrawPencilGL(const PencilDraw& draw, ChartScheme scheme, const wxFont& font, int width, int height,
+                  double scale) {
     if (draw.empty() || width <= 0 || height <= 0) {
         return;
     }
@@ -733,29 +798,29 @@ void DrawPencilGL(const PencilDraw& draw, ChartScheme scheme, const wxFont& font
     }
     // O halo e o traço usam a mesma tinta cinza. O tracejado já chega partido
     // em pedaços, como no DC: cada pedaço vira um quad no ES 2.
-    DrawGlesPieces(draw.solid, colors.halo, 3.f, 0.f);
-    DrawGlesPieces(draw.solid, colors.ruler, 0.f, 1.6f);
-    DrawGlesPieces(draw.dashed, colors.halo, 3.f, 0.f);
-    DrawGlesPieces(draw.dashed, colors.ruler, 0.f, 1.6f);
+    DrawGlesPieces(draw.solid, colors.halo, ScaledWidth(3.f, scale), 0.f);
+    DrawGlesPieces(draw.solid, colors.ruler, 0.f, ScaledWidth(1.6f, scale));
+    DrawGlesPieces(draw.dashed, colors.halo, ScaledWidth(3.f, scale), 0.f);
+    DrawGlesPieces(draw.dashed, colors.ruler, 0.f, ScaledWidth(1.6f, scale));
     for (const PencilDrawLabel& label : draw.labels) {
         DrawGlesLabel(wxString::FromUTF8(label.text.c_str()), static_cast<int>(std::lround(label.px.x)),
-                      static_cast<int>(std::lround(label.px.y)), font, colors);
+                      static_cast<int>(std::lround(label.px.y)), font, colors, scale);
     }
 #else
     GlRestore restore(width, height);
     auto stroke = [&](const std::vector<ScreenPolyline>& pieces) {
         for (const ScreenPolyline& part : pieces) {
             for (size_t i = 1; i < part.points.size(); ++i) {
-                GlSegment(part.points[i - 1], part.points[i], colors.halo, 3.f);
+                GlSegment(part.points[i - 1], part.points[i], colors.halo, ScaledWidth(3.f, scale));
             }
-            GlPolyline(part, colors.ruler, 1.6f);
+            GlPolyline(part, colors.ruler, ScaledWidth(1.6f, scale));
         }
     };
     stroke(draw.solid);
     stroke(draw.dashed);
     for (const PencilDrawLabel& label : draw.labels) {
         DrawGlLabel(wxString::FromUTF8(label.text.c_str()), static_cast<int>(std::lround(label.px.x)),
-                    static_cast<int>(std::lround(label.px.y)), font, colors);
+                    static_cast<int>(std::lround(label.px.y)), font, colors, scale);
     }
 #endif
 }
@@ -782,7 +847,7 @@ bool SelectionVisible(RectD rect) { return rect.Width() > 0.5 && rect.Height() >
 
 }  // namespace
 
-void DrawSelectionBoxDC(wxDC& dc, RectD rect, ChartScheme scheme) {
+void DrawSelectionBoxDC(wxDC& dc, RectD rect, ChartScheme scheme, double scale) {
     if (!SelectionVisible(rect)) {
         return;
     }
@@ -790,13 +855,13 @@ void DrawSelectionBoxDC(wxDC& dc, RectD rect, ChartScheme scheme) {
     const wxSize size(std::max(1, static_cast<int>(std::lround(rect.Width()))),
                       std::max(1, static_cast<int>(std::lround(rect.Height()))));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
-    dc.SetPen(wxPen(SelectionHalo(scheme), 3));
+    dc.SetPen(wxPen(SelectionHalo(scheme), ScaledPx(3, scale)));
     dc.DrawRectangle(corner, size);
-    dc.SetPen(wxPen(SelectionInk(scheme), 1));
+    dc.SetPen(wxPen(SelectionInk(scheme), ScaledPx(1, scale)));
     dc.DrawRectangle(corner, size);
 }
 
-void DrawSelectionBoxGL(RectD rect, ChartScheme scheme, int width, int height) {
+void DrawSelectionBoxGL(RectD rect, ChartScheme scheme, int width, int height, double scale) {
     if (!SelectionVisible(rect) || width <= 0 || height <= 0) {
         return;
     }
@@ -806,29 +871,31 @@ void DrawSelectionBoxGL(RectD rect, ChartScheme scheme, int width, int height) {
     const Vec2 d{rect.xmin, rect.ymax};
     const wxColour halo = SelectionHalo(scheme);
     const wxColour ink = SelectionInk(scheme);
+    const float halo_w = ScaledWidth(3.f, scale);
+    const float ink_w = ScaledWidth(1.4f, scale);
 #if defined(NAVTOOLS_GLES2)
     GlesRestore restore(width, height);
     if (!restore.ready()) {
         return;
     }
-    DrawGlesStroke(a, b, halo, 3.f);
-    DrawGlesStroke(b, c, halo, 3.f);
-    DrawGlesStroke(c, d, halo, 3.f);
-    DrawGlesStroke(d, a, halo, 3.f);
-    DrawGlesStroke(a, b, ink, 1.4f);
-    DrawGlesStroke(b, c, ink, 1.4f);
-    DrawGlesStroke(c, d, ink, 1.4f);
-    DrawGlesStroke(d, a, ink, 1.4f);
+    DrawGlesStroke(a, b, halo, halo_w);
+    DrawGlesStroke(b, c, halo, halo_w);
+    DrawGlesStroke(c, d, halo, halo_w);
+    DrawGlesStroke(d, a, halo, halo_w);
+    DrawGlesStroke(a, b, ink, ink_w);
+    DrawGlesStroke(b, c, ink, ink_w);
+    DrawGlesStroke(c, d, ink, ink_w);
+    DrawGlesStroke(d, a, ink, ink_w);
 #else
     GlRestore restore(width, height);
-    GlSegment(a, b, halo, 3.f);
-    GlSegment(b, c, halo, 3.f);
-    GlSegment(c, d, halo, 3.f);
-    GlSegment(d, a, halo, 3.f);
-    GlSegment(a, b, ink, 1.4f);
-    GlSegment(b, c, ink, 1.4f);
-    GlSegment(c, d, ink, 1.4f);
-    GlSegment(d, a, ink, 1.4f);
+    GlSegment(a, b, halo, halo_w);
+    GlSegment(b, c, halo, halo_w);
+    GlSegment(c, d, halo, halo_w);
+    GlSegment(d, a, halo, halo_w);
+    GlSegment(a, b, ink, ink_w);
+    GlSegment(b, c, ink, ink_w);
+    GlSegment(c, d, ink, ink_w);
+    GlSegment(d, a, ink, ink_w);
 #endif
 }
 

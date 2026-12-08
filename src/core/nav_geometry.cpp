@@ -411,7 +411,7 @@ Vec2 RulerLabelPoint(Vec2 a, Vec2 b, double offset_px, RectD rect) {
     return placed;
 }
 
-LabelExtent EstimateLabelExtent(const std::string& text) {
+LabelExtent EstimateLabelExtent(const std::string& text, double scale) {
     LabelExtent extent;
     if (text.empty()) {
         return extent;
@@ -437,8 +437,9 @@ LabelExtent EstimateLabelExtent(const std::string& text) {
     }
     // 9 px por glifo e 12 px de borda cobrem a caixinha real (texto + 6 px de
     // padding) de "233.0° / 053.0°" e de "0.23 NM" no Dialog de 9–10 px.
-    extent.width = static_cast<double>(glyphs) * 9.0 + 12.0;
-    extent.height = 28.0;
+    const double s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+    extent.width = (static_cast<double>(glyphs) * 9.0 + 12.0) * s;
+    extent.height = 28.0 * s;
     return extent;
 }
 
@@ -454,8 +455,8 @@ bool LabelBoxesOverlap(Vec2 origin_a, LabelExtent extent_a, Vec2 origin_b, Label
 
 namespace {
 
-Vec2 ClampLabelOrigin(Vec2 origin, LabelExtent extent, RectD rect) {
-    constexpr double kMargin = 4.0;
+Vec2 ClampLabelOrigin(Vec2 origin, LabelExtent extent, RectD rect, double scale) {
+    const double kMargin = 4.0 * scale;
     const double room_x = rect.Width() - extent.width - kMargin * 2.0;
     const double room_y = rect.Height() - extent.height - kMargin * 2.0;
     if (!(room_x > 0.0) || !(room_y > 0.0)) {
@@ -473,13 +474,13 @@ Vec2 ClampLabelOrigin(Vec2 origin, LabelExtent extent, RectD rect) {
 // A marcação ("233.0° / 053.0°") e o raio ("0.23 NM") nascem perto do mesmo
 // ponto quando a régua passa pelo centro do compasso. Empurra a marcação ao
 // longo da normal da linha; o raio fica ao lado da cruz.
-void SeparateSharedLabels(OverlayModel& model, RectD bounds) {
-    const LabelExtent ruler_ext = EstimateLabelExtent(model.ruler_label);
-    const LabelExtent compass_ext = EstimateLabelExtent(model.compass_label);
+void SeparateSharedLabels(OverlayModel& model, RectD bounds, double scale) {
+    const LabelExtent ruler_ext = EstimateLabelExtent(model.ruler_label, scale);
+    const LabelExtent compass_ext = EstimateLabelExtent(model.compass_label, scale);
     if (!(ruler_ext.width > 0.0) || !(compass_ext.width > 0.0)) {
         return;
     }
-    constexpr double kGap = 6.0;
+    const double kGap = 6.0 * scale;
     if (!LabelBoxesOverlap(model.ruler_label_px, ruler_ext, model.compass_label_px, compass_ext, kGap)) {
         return;
     }
@@ -508,7 +509,7 @@ void SeparateSharedLabels(OverlayModel& model, RectD bounds) {
     auto slide = [&](Vec2 direction) {
         Vec2 previous = start;
         for (int step = 1; step <= 80; ++step) {
-            const Vec2 candidate = ClampLabelOrigin(start + direction * (4.0 * static_cast<double>(step)), ruler_ext, bounds);
+            const Vec2 candidate = ClampLabelOrigin(start + direction * (4.0 * scale * static_cast<double>(step)), ruler_ext, bounds, scale);
             if (step > 1 && std::hypot(candidate.x - previous.x, candidate.y - previous.y) < 0.25) {
                 return false;
             }
@@ -526,7 +527,8 @@ void SeparateSharedLabels(OverlayModel& model, RectD bounds) {
     }
 
     const Vec2 pushed = ClampLabelOrigin(
-        model.compass_center + Vec2{-12.0 - compass_ext.width, -10.0 - compass_ext.height}, compass_ext, bounds);
+        model.compass_center + Vec2{-12.0 * scale - compass_ext.width, -10.0 * scale - compass_ext.height}, compass_ext, bounds,
+        scale);
     if (!LabelBoxesOverlap(model.ruler_label_px, ruler_ext, pushed, compass_ext, kGap)) {
         model.compass_label_px = pushed;
     }
@@ -547,6 +549,7 @@ double ViewportDiagonalNm(const ViewFrame& view) {
 
 OverlayModel BuildOverlay(const ToolState& tools, const ViewFrame& view, const Projector& project, int circle_segments) {
     OverlayModel model;
+    const double ui = std::isfinite(view.ui_scale) && view.ui_scale > 0.0 ? view.ui_scale : 1.0;
     if (!project) {
         return model;
     }
@@ -561,7 +564,7 @@ OverlayModel BuildOverlay(const ToolState& tools, const ViewFrame& view, const P
             model.ruler_visible = true;
             model.ruler_a = a;
             model.ruler_b = b;
-            model.ruler_label_px = RulerLabelPoint(a, b, 14.0, view.bounds);
+            model.ruler_label_px = RulerLabelPoint(a, b, 14.0 * ui, view.bounds);
             model.ruler_label = FormatBearingPair(bearing);
         }
     }
@@ -600,20 +603,20 @@ OverlayModel BuildOverlay(const ToolState& tools, const ViewFrame& view, const P
         model.compass_center_on_screen = view.bounds.Contains(center_px);
         model.compass_label = FormatRadiusNm(tools.compass_radius_nm);
         if (model.compass_center_on_screen) {
-            model.compass_label_px = {center_px.x + 12.0, center_px.y + 10.0};
+            model.compass_label_px = {center_px.x + 12.0 * ui, center_px.y + 10.0 * ui};
         } else if (!model.compass_parts.empty() && !model.compass_parts.front().points.empty()) {
             model.compass_label_px = model.compass_parts.front().points.front();
         }
-        if (view.bounds.Width() > 8.0 && view.bounds.Height() > 8.0) {
+        if (view.bounds.Width() > 8.0 * ui && view.bounds.Height() > 8.0 * ui) {
             model.compass_label_px.x =
-                std::clamp(model.compass_label_px.x, view.bounds.xmin + 4.0, view.bounds.xmax - 4.0);
+                std::clamp(model.compass_label_px.x, view.bounds.xmin + 4.0 * ui, view.bounds.xmax - 4.0 * ui);
             model.compass_label_px.y =
-                std::clamp(model.compass_label_px.y, view.bounds.ymin + 4.0, view.bounds.ymax - 4.0);
+                std::clamp(model.compass_label_px.y, view.bounds.ymin + 4.0 * ui, view.bounds.ymax - 4.0 * ui);
         }
         model.compass_visible = model.compass_center_on_screen || !model.compass_parts.empty();
     }
     if (model.ruler_visible && model.compass_visible) {
-        SeparateSharedLabels(model, view.bounds);
+        SeparateSharedLabels(model, view.bounds, ui);
     }
     return model;
 }

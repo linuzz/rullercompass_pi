@@ -1,9 +1,13 @@
 #pragma once
 
+#include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <wx/frame.h>
+#include <wx/timer.h>
 
 class wxButton;
 class wxCheckBox;
@@ -13,6 +17,7 @@ class wxStaticText;
 class wxBoxSizer;
 class ShipCentreButton;
 class DecimalSpin;
+class wxEventFilter;
 
 struct PencilListEntry {
     std::string id;
@@ -57,11 +62,14 @@ public:
     // No Android, o painel arma o próximo toque na carta. No desktop o botão
     // não existe e isto não é chamado; o menu de contexto continua o caminho.
     virtual void OnCenterErblTouch(bool armed) = 0;
+    // Escala de tamanho da tela (1 no desktop; densidade no Android).
+    virtual double UiScale() const { return 1.0; }
 };
 
 class NavToolsPanel : public wxFrame {
 public:
     NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavToolsState& state);
+    ~NavToolsPanel() override;
 
     void AllowDestroy();
     void SetEnabledFlags(bool ruler, bool compass);
@@ -100,6 +108,13 @@ private:
     void OnPencilDeleteAll(wxCommandEvent& event);
     void OnCenterHere(wxCommandEvent& event);
     void ApplyTouchMarksLayout();
+    wxCheckBox* AddCheck(wxWindow* parent, wxSizer* sizer, const wxString& label, int bottom_gap);
+    void WrapTouchLabels(int width);
+    bool TapLabel(wxWindow* label);
+    void TapBox(wxCheckBox* box, const char* why);
+    void RequestTouchRepaint(int delay_ms = 0);
+    void NoteTouch(const wxString& text);
+    void ScrollPage(int direction);
     void RebuildPencilList();
     void ApplyPencilList(const std::vector<PencilListEntry>& entries);
     const std::string* PencilIdOf(wxWindow* window) const;
@@ -125,8 +140,24 @@ private:
     wxButton* m_quick = nullptr;
     wxButton* m_toggle_marks = nullptr;
     wxButton* m_center_here = nullptr;
+    wxButton* m_close = nullptr;
+    std::vector<std::pair<wxStaticText*, wxString>> m_touch_labels;
+    std::vector<std::pair<wxStaticText*, wxCheckBox*>> m_label_boxes;
     wxWindow* m_controls_host = nullptr;
     wxScrolledWindow* m_controls_scroll = nullptr;
+    // Android: registra no opencpn.log onde os toques chegam (diagnóstico).
+    std::unique_ptr<wxEventFilter> m_touch_log;
+    // Android: barra fixa (▲ ▼ Close) acima do conteúdo.
+    wxPanel* m_touch_bar = nullptr;
+    wxBoxSizer* m_touch_outer = nullptr;
+    bool m_repaint_pending = false;
+    // Android: redesenho adiado para mudanças em sequência (arrasto na carta).
+    wxTimer m_repaint_timer;
+    // Android: desliga o aviso do teclado (Qt) quando o painel some.
+    std::function<void()> m_disconnect_keyboard;
+    // Android: lista de marcações dentro da rolagem; largura de quebra dos textos.
+    wxWindow* m_marks_list = nullptr;
+    int m_touch_wrap = 0;
     wxPanel* m_controls = nullptr;
     wxPanel* m_marks_side = nullptr;
     wxScrolledWindow* m_marks_scroll = nullptr;

@@ -1,12 +1,15 @@
+#include "display_scale.h"
 #include "erbl_icon.h"
 #include "label_texture.h"
 #include "mode_button_layout.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
+#include "touch_input.h"
 
 #include <clocale>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <locale>
@@ -2264,7 +2267,132 @@ void TestTouchLayout() {
     EXPECT(navtools::DecideTouchPlace(true, true, true) == navtools::TouchPlaceDecision::Place);
 }
 
+void TestDisplayScale() {
+    // SM-S938B: 1080 px em 60 mm (log do OpenCPN) -> ~4,76x o desktop a 96 dpi.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, 60.0), (1080.0 / 60.0) / (96.0 / 25.4), 1e-9);
+    // Tela do desktop a 96 dpi: escala 1. Telas menos densas não encolhem.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1920, 1920.0 / (96.0 / 25.4)), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1024, 400.0), 1.0, 1e-9);
+    // Dados ruins voltam a 1; densidade absurda fica no teto.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(0, 60.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, 0.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, -5.0), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(1080, std::numeric_limits<double>::quiet_NaN()), 1.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplay(100000, 10.0), navtools::kMaxTouchScale, 1e-9);
+
+    // Dimensões: a largura atual vale quando a densidade é plausível (3 a 30 px/mm).
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(1080, 1963, 60.96), navtools::TouchScaleFromDisplay(1080, 60.96), 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(2340, 1080, 128.0), navtools::TouchScaleFromDisplay(2340, 128.0), 1e-9);
+    // Paisagem com a largura física de retrato: 2340/60 = 39 px/mm, cai para o lado menor.
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(2340, 1080, 60.96), navtools::TouchScaleFromDisplay(1080, 60.96), 1e-9);
+    EXPECT_NEAR(navtools::TouchScaleFromDisplayDims(0, 1080, 60.0), 1.0, 1e-9);
+
+    EXPECT(navtools::ScalePx(8, 1.0) == 8);
+    EXPECT(navtools::ScalePx(8, 4.76) == 38);
+    EXPECT(navtools::ScalePx(1, 0.1) == 1);
+    EXPECT(navtools::ScalePx(-8, 2.0) == -16);
+    EXPECT(navtools::ScalePx(0, 4.0) == 0);
+    EXPECT(navtools::ScalePx(3, std::numeric_limits<double>::quiet_NaN()) == 3);
+    EXPECT_NEAR(navtools::ScalePxF(2.f, 2.5), 5.0, 1e-6);
+
+    // Rótulos: a mesma separação do desktop, em tamanho de tela do aparelho.
+    const navtools::LabelExtent one = navtools::EstimateLabelExtent("0.23 NM");
+    const navtools::LabelExtent four = navtools::EstimateLabelExtent("0.23 NM", 4.0);
+    EXPECT_NEAR(four.width, one.width * 4.0, 1e-9);
+    EXPECT_NEAR(four.height, one.height * 4.0, 1e-9);
+    EXPECT_NEAR(navtools::EstimateLabelExtent("0.23 NM", -1.0).width, one.width, 1e-9);
+    const navtools::HitThresholds hit = navtools::ScaledHit(4.0);
+    EXPECT_NEAR(hit.ruler_px, 32.0, 1e-9);
+    EXPECT_NEAR(hit.center_px, 56.0, 1e-9);
+    EXPECT_NEAR(navtools::ScaledHit(0.0).ring_px, navtools::kDefaultHit.ring_px, 1e-9);
+
+    // Painel embaixo: largura toda, no máximo metade da altura, preso na base.
+    const navtools::PxRect phone{0, 120, 1080, 1840};
+    const navtools::PxRect tall = navtools::BottomSheetRect(phone, 3000, 0.5, 400);
+    EXPECT(tall.x == 0 && tall.width == 1080 && tall.height == 920 && tall.Bottom() == phone.Bottom());
+    const navtools::PxRect small = navtools::BottomSheetRect(phone, 200, 0.5, 400);
+    EXPECT(small.height == 400 && small.Bottom() == phone.Bottom());
+    const navtools::PxRect fits = navtools::BottomSheetRect(phone, 700, 0.5, 400);
+    EXPECT(fits.height == 700 && fits.y == phone.Bottom() - 700);
+    const navtools::PxRect landscape{0, 100, 2200, 980};
+    const navtools::PxRect side = navtools::BottomSheetRect(landscape, 3000, 0.5, 600);
+    EXPECT(side.width == 2200 && side.height == 490);
+    EXPECT(navtools::BottomSheetRect(navtools::PxRect{0, 0, 0, 0}, 100, 0.5, 10).width == 0);
+}
+
 int RunPencilTests();
+
+void TestTouchSizes() {
+    // SM-S938B: 1080 px em 60,96 mm = 17,7165 px/mm.
+    const double s25 = navtools::TouchScaleFromDisplay(1080, 60.96);
+    const double px_per_mm = 1080.0 / 60.96;
+    EXPECT_NEAR(navtools::TouchPx(1.0, s25), px_per_mm, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(1.0, 1.0), 96.0 / 25.4, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(-3.0, s25), 0.0, 1e-9);
+    EXPECT_NEAR(navtools::TouchPx(2.0, std::numeric_limits<double>::quiet_NaN()), 2.0 * 96.0 / 25.4, 1e-9);
+    EXPECT(navtools::TouchPxInt(0.0, s25) == 0);
+    EXPECT(navtools::TouchPxInt(0.01, 1.0) == 1);
+
+    // Dedo: reta e circunferência a 4,5 mm, cruz a 6 mm no aparelho.
+    const navtools::HitThresholds touch = navtools::TouchHit(s25);
+    EXPECT_NEAR(touch.ruler_px, 4.5 * px_per_mm, 1e-6);
+    EXPECT_NEAR(touch.ring_px, 4.5 * px_per_mm, 1e-6);
+    EXPECT_NEAR(touch.center_px, 6.0 * px_per_mm, 1e-6);
+    EXPECT(touch.ruler_px > navtools::ScaledHit(s25).ruler_px);
+    // Nunca menos que as do desktop escaladas.
+    const navtools::HitThresholds desk = navtools::TouchHit(1.0);
+    EXPECT(desk.ruler_px >= navtools::kDefaultHit.ruler_px);
+    EXPECT(desk.center_px >= navtools::kDefaultHit.center_px);
+
+    // Controles do painel no aparelho.
+    const navtools::TouchSizes sizes = navtools::TouchSizesFor(s25);
+    EXPECT(sizes.check == static_cast<int>(std::lround(5.0 * px_per_mm)));
+    EXPECT(sizes.button == static_cast<int>(std::lround(9.0 * px_per_mm)));
+    EXPECT(sizes.scroll_bar == static_cast<int>(std::lround(8.0 * px_per_mm)));
+    EXPECT(sizes.field == static_cast<int>(std::lround(18.0 * px_per_mm)));
+    // Campo com − e + cabe na largura do telefone em retrato.
+    EXPECT(sizes.field + 2 * sizes.button + 8 < 1080 / 2 + 200);
+    const std::string sheet = navtools::TouchStyleSheet(sizes);
+    EXPECT(sheet.find("QCheckBox::indicator { width: " + std::to_string(sizes.check) + "px; height: " +
+                      std::to_string(sizes.check) + "px; }") != std::string::npos);
+    EXPECT(sheet.find("QPushButton { min-height: " + std::to_string(sizes.button) + "px; }") != std::string::npos);
+    EXPECT(sheet.find("QScrollBar:vertical { width: " + std::to_string(sizes.scroll_bar) + "px; }") != std::string::npos);
+}
+
+void TestRepeatGuard() {
+    // Log do SM-S938B: a mesma caixa mudou em 0, 206, 347 e 540 ms. Só a
+    // primeira vale, porque a janela anda com cada repetição.
+    navtools::RepeatGuard guard;
+    const std::uintptr_t box = 0x1000;
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 47945));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48151));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48292));
+    EXPECT(navtools::IsRepeatedTap(guard, box, 48485));
+    // Toque novo depois de uma pausa vale de novo.
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 49500));
+    // Outro controle logo em seguida não é repetição.
+    const std::uintptr_t button = 0x2000;
+    EXPECT(!navtools::IsRepeatedTap(guard, button, 49600));
+    EXPECT(!navtools::IsRepeatedTap(guard, box, 49700));
+    // Sem controle conhecido, nada é descartado; relógio que volta também não.
+    navtools::RepeatGuard other;
+    EXPECT(!navtools::IsRepeatedTap(other, 0, 10));
+    EXPECT(!navtools::IsRepeatedTap(other, 0, 20));
+    EXPECT(!navtools::IsRepeatedTap(other, box, 1000));
+    EXPECT(!navtools::IsRepeatedTap(other, box, 900));
+    // Log da 1.0.16: dois toques de propósito a 422 ms valem os dois; uma
+    // rajada a 339 e 175 ms conta como um toque.
+    navtools::RepeatGuard taps;
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 47147));
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 47569));
+    EXPECT(!navtools::IsRepeatedTap(taps, button, 78118));
+    EXPECT(navtools::IsRepeatedTap(taps, button, 78457));
+    EXPECT(navtools::IsRepeatedTap(taps, button, 78632));
+    // Janela exata: 350 ms já é toque novo.
+    navtools::RepeatGuard edge;
+    EXPECT(!navtools::IsRepeatedTap(edge, box, 0));
+    EXPECT(!navtools::IsRepeatedTap(edge, box, navtools::kTouchRepeatWindowMs));
+}
 
 int main() {
     TestLabelTextureOrientation();
@@ -2288,6 +2416,9 @@ int main() {
     TestModeButtonAndErblIcon();
     TestDisplayedDecimalPoint();
     TestTouchLayout();
+    TestDisplayScale();
+    TestTouchSizes();
+    TestRepeatGuard();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;
