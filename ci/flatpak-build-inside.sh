@@ -35,7 +35,10 @@ cmake -S . -B build \
   -DNAVTOOLS_BUILD_TESTS=OFF \
   -DNAVTOOLS_TARGET="${NAVTOOLS_TARGET}" \
   -DNAVTOOLS_TARGET_VERSION="${NAVTOOLS_TARGET_VERSION}" \
-  -DNAVTOOLS_TARGET_ARCH="${NAVTOOLS_TARGET_ARCH}"
+  -DNAVTOOLS_TARGET_ARCH="${NAVTOOLS_TARGET_ARCH}" \
+  -DNAVTOOLS_VERSION_SUFFIX="${NAVTOOLS_VERSION_SUFFIX:-}" \
+  -DNAVTOOLS_FILE_SUFFIX="${NAVTOOLS_FILE_SUFFIX:-}" \
+  -DNAVTOOLS_TARBALL_BASE_URL="${NAVTOOLS_TARBALL_BASE_URL:-}"
 cmake --build build --target navtools_pi -j"$(nproc)"
 strip --strip-unneeded build/libnavtools_pi.so
 cmake --build build --target package_plugin -j"$(nproc)"

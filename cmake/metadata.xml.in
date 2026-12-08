@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugin version="1">
   <name>NavTools</name>
-  <version>@PROJECT_VERSION@</version>
+  <version>@NAVTOOLS_PKG_VERSION@</version>
   <release>1</release>
   <summary>Régua paralela e compasso náutico sobre a carta</summary>
   <api-version>1.18</api-version>

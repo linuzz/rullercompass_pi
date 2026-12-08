@@ -16,6 +16,20 @@ endif()
 option(NAVTOOLS_BUILD_TESTS "Compila os testes da geometria náutica" ON)
 option(NAVTOOLS_BUILD_PLUGIN "Compila o plugin OpenCPN navtools_pi" ON)
 
+# Catálogo de plugins próprio: o CI dá a cada build um nome de tarball único
+# (o OpenCPN guarda tarballs em cache pelo nome) e aponta o tarball-url para a
+# release certa (latest ou pr-<N>). Vazios, valem os nomes e a URL de antes.
+set(NAVTOOLS_VERSION_SUFFIX "" CACHE STRING "Sufixo da <version> do metadata (ex.: +pr22.5 num build de PR)")
+set(NAVTOOLS_FILE_SUFFIX "" CACHE STRING "Sufixo do nome do tarball (ex.: .pr22.5 ou .b41)")
+set(NAVTOOLS_TARBALL_BASE_URL "" CACHE STRING "Release que guarda o tarball (padrão: .../releases/download/latest)")
+if(NAVTOOLS_TARBALL_BASE_URL STREQUAL "")
+  set(NAVTOOLS_TARBALL_BASE_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest")
+endif()
+if(NAVTOOLS_FILE_SUFFIX MATCHES "[+ /]")
+  message(FATAL_ERROR "NAVTOOLS_FILE_SUFFIX não pode ter +, espaço ou /: ${NAVTOOLS_FILE_SUFFIX}")
+endif()
+set(NAVTOOLS_PKG_VERSION "${PROJECT_VERSION}${NAVTOOLS_VERSION_SUFFIX}")
+
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 add_library(navtools_core STATIC src/core/nav_geometry.cpp src/core/nav_session.cpp src/core/pencil_mark.cpp)
@@ -202,8 +216,8 @@ if(NAVTOOLS_BUILD_PLUGIN)
     set(NAVTOOLS_TARGET "msvc-wx32")
     set(NAVTOOLS_TARGET_VERSION "10")
     set(NAVTOOLS_TARGET_ARCH "x86")
-    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
-    set(NAVTOOLS_TARBALL_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest/${NAVTOOLS_PKG_NAME}.tar.gz")
+    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}${NAVTOOLS_FILE_SUFFIX}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
+    set(NAVTOOLS_TARBALL_URL "${NAVTOOLS_TARBALL_BASE_URL}/${NAVTOOLS_PKG_NAME}.tar.gz")
     # O template fica em UTF-8. O metadata empacotado sai em Windows-1252:
     # o OpenCPN 5.12 mostra summary/description com wxString(const char*).
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/metadata.xml.in"
@@ -214,6 +228,7 @@ if(NAVTOOLS_BUILD_PLUGIN)
               "${CMAKE_CURRENT_SOURCE_DIR}/cmake/write_win_metadata.py"
               "${CMAKE_CURRENT_BINARY_DIR}/metadata.utf8.xml"
               "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
+              "${NAVTOOLS_TARBALL_BASE_URL}"
       COMMAND ${CMAKE_COMMAND} -E rm -rf "${NAVTOOLS_PKG_DIR}"
       COMMAND ${CMAKE_COMMAND} -E rm -f "${CMAKE_CURRENT_BINARY_DIR}/${NAVTOOLS_PKG_NAME}.tar.gz"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data"
@@ -266,8 +281,8 @@ if(NAVTOOLS_BUILD_PLUGIN)
       message(FATAL_ERROR "NAVTOOLS_TARGET, NAVTOOLS_TARGET_VERSION e NAVTOOLS_TARGET_ARCH não podem ser vazios.")
     endif()
     endif()
-    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
-    set(NAVTOOLS_TARBALL_URL "https://github.com/linuzz/rullercompass_pi/releases/download/latest/${NAVTOOLS_PKG_NAME}.tar.gz")
+    set(NAVTOOLS_PKG_NAME "navtools_pi-${PROJECT_VERSION}${NAVTOOLS_FILE_SUFFIX}_${NAVTOOLS_TARGET}-${NAVTOOLS_TARGET_VERSION}-${NAVTOOLS_TARGET_ARCH}")
+    set(NAVTOOLS_TARBALL_URL "${NAVTOOLS_TARBALL_BASE_URL}/${NAVTOOLS_PKG_NAME}.tar.gz")
     # O metadata Linux fica em UTF-8. O conversor Windows-1252 é só do tarball Win32:
     # no Linux o OpenCPN lê o resumo na locale UTF-8.
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/metadata.xml.in"
