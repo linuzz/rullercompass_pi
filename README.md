@@ -389,8 +389,15 @@ Depois, **Atualizar catálogo de plugins** traz o que for novo.
 - **Build de um PR:** a versão é `<X.Y.Z>+pr<N>.<run>`, por exemplo
   `1.0.13+pr22.5`. Em **NavTools**, **Atualizar** (ou **Reinstalar**, quando o
   PR tem a mesma versão da `main`) abre o seletor de versão; escolha a do PR.
-- **Voltar para a `main`:** o mesmo seletor, pelo **Rebaixar** ou
-  **Reinstalar**, escolhendo a versão sem `+pr`.
+- **Voltar para a `main`:** o mesmo seletor, pelo **Reinstalar**,
+  escolhendo a versão sem `+pr`. Isso só funciona enquanto o PR e a `main`
+  têm a mesma versão `X.Y.Z`.
+- **Sem rebaixar:** o Plugin Manager não oferece uma versão mais antiga que
+  a instalada. Se o aparelho tem uma versão maior que todas as do catálogo
+  (por exemplo um build de teste importado à mão), a linha do NavTools só
+  mostra **Desinstalar**. Nesse caso, espere um build mais novo no catálogo e
+  use **Atualizar**. No Android, **Desinstalar** fechou o OpenCPN no teste
+  com a 1.0.17 e o plugin continuou instalado.
 - Quando o PR fecha, com ou sem merge, as entradas dele saem do catálogo.
 - PR de fork não entra no catálogo (o GitHub não dá permissão de escrita a
   ele).
