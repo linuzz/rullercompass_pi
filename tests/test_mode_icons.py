@@ -16,7 +16,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ICONS = ROOT / "data" / "icons"
 SVG_NS = "{http://www.w3.org/2000/svg}"
 
-REQUIRED = ["_template", "snap_on", "snap_off", "lock_on", "lock_off"]
+REQUIRED = [
+    "_template", "snap_on", "snap_off", "lock_on", "lock_off", "together_on", "together_off",
+    "adjust_on", "adjust_off", "cent_on", "cent_off",
+]
 PALETTE = {"#282828", "#B4B4B4", "#898989", "#FFFFFF"}
 PLATE = {"x": "-1", "y": "-1", "width": "34", "height": "34", "fill": "#282828"}
 ALLOWED_TAGS = {"svg", "rect", "path", "circle"}
