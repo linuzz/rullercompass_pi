@@ -9,6 +9,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Catálogo de plugins próprio (ocpn-plugins.xml na release `catalog`).
+# Cada build ganha um nome de tarball único (o OpenCPN guarda tarballs em
+# cache pelo nome): `.b<run>` no main, `.pr<N>.<run>` num PR, nenhum em tag
+# v*. Um build de PR leva a versão `<X.Y.Z>+pr<N>.<run>` e aponta o
+# tarball-url para a pré-release `pr-<N>`.
+env:
+  NAVTOOLS_VERSION_SUFFIX: ${{ github.event_name == 'pull_request' && format('+pr{0}.{1}', github.event.number, github.run_number) || '' }}
+  NAVTOOLS_FILE_SUFFIX: ${{ github.event_name == 'pull_request' && format('.pr{0}.{1}', github.event.number, github.run_number) || github.ref_type != 'tag' && format('.b{0}', github.run_number) || '' }}
+  NAVTOOLS_TARBALL_BASE_URL: ${{ format('https://github.com/{0}/releases/download/{1}', github.repository, github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'latest') }}
+
 jobs:
   windows-win32:
     name: DLL Win32 e testes
@@ -70,6 +80,9 @@ jobs:
           -DwxWidgets_CONFIGURATION=mswu
           -DNAVTOOLS_BUILD_PLUGIN=ON
           -DNAVTOOLS_BUILD_TESTS=ON
+          -DNAVTOOLS_VERSION_SUFFIX="${{ env.NAVTOOLS_VERSION_SUFFIX }}"
+          -DNAVTOOLS_FILE_SUFFIX="${{ env.NAVTOOLS_FILE_SUFFIX }}"
+          -DNAVTOOLS_TARBALL_BASE_URL="${{ env.NAVTOOLS_TARBALL_BASE_URL }}"
 
       - name: Testes da geometria e do metadata
         shell: cmd
@@ -89,7 +102,7 @@ jobs:
         shell: cmd
         run: |
           python cmake\check_win32_dll.py build\Release\navtools_pi.dll
-          for %%f in (build\navtools_pi-*_msvc-wx32-10-x86.tar.gz) do python cmake\check_win_tarball.py %%f
+          for %%f in (build\navtools_pi-*_msvc-wx32-10-x86.tar.gz) do python cmake\check_win_tarball.py --base-url "${{ env.NAVTOOLS_TARBALL_BASE_URL }}" %%f
 
       - name: Artefato DLL e tarball
         uses: actions/upload-artifact@v4
@@ -118,7 +131,10 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DNAVTOOLS_TARGET=ubuntu-x86_64 \
             -DNAVTOOLS_TARGET_VERSION=24.04 \
-            -DNAVTOOLS_TARGET_ARCH=x86_64
+            -DNAVTOOLS_TARGET_ARCH=x86_64 \
+            -DNAVTOOLS_VERSION_SUFFIX="${NAVTOOLS_VERSION_SUFFIX}" \
+            -DNAVTOOLS_FILE_SUFFIX="${NAVTOOLS_FILE_SUFFIX}" \
+            -DNAVTOOLS_TARBALL_BASE_URL="${NAVTOOLS_TARBALL_BASE_URL}"
           cmake --build build -j
           cmake --build build --target package_plugin
 
@@ -129,7 +145,7 @@ jobs:
           python3 tests/test_i18n.py
           python3 tests/test_menu_parent.py
           python3 tests/test_make_catalog.py
-          python3 cmake/check_linux_tarball.py build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
+          python3 cmake/check_linux_tarball.py --base-url "${NAVTOOLS_TARBALL_BASE_URL}" build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
 
       - name: Conferir create_pi
         run: |
@@ -161,7 +177,7 @@ jobs:
         run: bash ci/build-flatpak-tarball.sh
 
       - name: Validar tarball
-        run: python3 cmake/check_linux_tarball.py build/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz
+        run: python3 cmake/check_linux_tarball.py --base-url "${NAVTOOLS_TARBALL_BASE_URL}" build/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz
 
       - name: Artefato tarball Flatpak
         uses: actions/upload-artifact@v4
@@ -191,7 +207,7 @@ jobs:
         run: bash ci/build-android-arm64.sh
 
       - name: Validar tarball
-        run: python3 cmake/check_linux_tarball.py build-android/navtools_pi-*_android-arm64-16-arm64.tar.gz
+        run: python3 cmake/check_linux_tarball.py --base-url "${NAVTOOLS_TARBALL_BASE_URL}" build-android/navtools_pi-*_android-arm64-16-arm64.tar.gz
 
       - name: Artefato tarball Android
         uses: actions/upload-artifact@v4
@@ -323,3 +339,124 @@ jobs:
 
             Commit: ${{ github.sha }}
             Ref: `${{ github.ref_name }}`
+
+  # Build de PR deste repositório: os quatro tarballs vão para a pré-release
+  # `pr-<N>`. Assets de builds anteriores do mesmo PR saem depois do upload.
+  # PR de fork não tem token de escrita e não publica.
+  pr-release:
+    name: Publicar pré-release do PR
+    needs: [windows-win32, linux, linux-flatpak, android-arm64]
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar os artefatos
+        uses: actions/download-artifact@v4
+        with:
+          pattern: navtools_pi-*
+          path: artifacts
+          merge-multiple: false
+
+      - name: Reunir tarballs
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find artifacts -type f -name 'navtools_pi-*.tar.gz' -exec cp -t release {} +
+          ls -l release
+          compgen -G 'release/navtools_pi-*_msvc-wx32-10-x86.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_flatpak-x86_64-25.08-x86_64.tar.gz' >/dev/null
+          compgen -G 'release/navtools_pi-*_android-arm64-16-arm64.tar.gz' >/dev/null
+
+      - name: Publicar na pré-release pr-<N>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_NO_UPDATE_NOTIFIER: "1"
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          tag="pr-${PR}"
+          if ! gh release view "${tag}" --repo "${repo}" >/dev/null 2>&1; then
+            gh release create "${tag}" --repo "${repo}" --prerelease --latest=false \
+              --target "${HEAD_SHA}" --title "PR #${PR} (teste)" \
+              --notes "Builds do PR #${PR} para testar no OpenCPN pelo catálogo de plugins. Apagada quando o PR fecha."
+          fi
+          gh release upload "${tag}" release/navtools_pi-*.tar.gz --repo "${repo}" --clobber
+          keep="$(find release -maxdepth 1 -type f -name 'navtools_pi-*.tar.gz' -printf '%f\n')"
+          gh release view "${tag}" --repo "${repo}" --json assets --jq '.assets[].name' | while read -r name; do
+            if [ -n "${name}" ] && ! grep -qxF "${name}" <<<"${keep}"; then
+              echo "Removendo asset antigo de ${tag}: ${name}"
+              gh release delete-asset "${tag}" "${name}" --repo "${repo}" -y
+            fi
+          done
+
+  # O catálogo é refeito do zero a cada execução, com os tarballs da `latest`
+  # e das pré-releases `pr-<N>` de PRs abertos. O grupo de concorrência deixa
+  # um escritor por vez; se o GitHub cancelar uma execução pendente, a
+  # seguinte inclui tudo. Pré-releases de PRs fechados são apagadas aqui.
+  # Se um build falhar, o catálogo anterior fica.
+  catalog:
+    name: Catálogo de plugins
+    needs: [release, pr-release]
+    if: >-
+      !cancelled() && !failure() &&
+      github.ref_type != 'tag' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: catalog
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Montar o catálogo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_NO_UPDATE_NOTIFIER: "1"
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          # Falha da API derruba o job: uma lista vazia por engano apagaria
+          # todas as pré-releases.
+          numbers="$(gh pr list --repo "${repo}" --state open --limit 500 --json number --jq '.[].number')"
+          open_prs="$(paste -sd, - <<<"${numbers}")"
+          echo "PRs abertos: ${open_prs:-nenhum}"
+          mkdir -p tarballs/latest
+          gh release download latest --repo "${repo}" --pattern 'navtools_pi-*.tar.gz' --dir tarballs/latest
+          for tag in $(gh release list --repo "${repo}" --limit 500 --json tagName --jq '.[].tagName | select(test("^pr-[0-9]+$"))'); do
+            if grep -qxF "${tag#pr-}" <<<"${open_prs//,/$'\n'}"; then
+              mkdir -p "tarballs/${tag}"
+              gh release download "${tag}" --repo "${repo}" --pattern 'navtools_pi-*.tar.gz' --dir "tarballs/${tag}"
+            else
+              echo "Apagando ${tag}: o PR não está aberto."
+              gh release delete "${tag}" --repo "${repo}" --cleanup-tag -y
+            fi
+          done
+          mapfile -t files < <(find tarballs -type f -name 'navtools_pi-*.tar.gz' | sort)
+          python3 ci/make_catalog.py --output ocpn-plugins.xml --open-prs "${open_prs}" "${files[@]}"
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('ocpn-plugins.xml')"
+
+      - name: Publicar o catálogo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_NO_UPDATE_NOTIFIER: "1"
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          if ! gh release view catalog --repo "${repo}" >/dev/null 2>&1; then
+            gh release create catalog --repo "${repo}" --latest=false \
+              --target "${{ github.event.repository.default_branch }}" \
+              --title "Catálogo de plugins do OpenCPN" \
+              --notes "ocpn-plugins.xml com o build do main e os builds dos PRs abertos. No OpenCPN: Plugins → Atualizar catálogo → Avançado → Personalizado, com https://github.com/${repo}/releases/download/catalog/ocpn-plugins.xml"
+          fi
+          gh release upload catalog ocpn-plugins.xml --repo "${repo}" --clobber
