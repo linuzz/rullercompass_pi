@@ -2,6 +2,7 @@
 #include "erbl_icon.h"
 #include "label_texture.h"
 #include "mode_button_layout.h"
+#include "mode_buttons.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
@@ -10,6 +11,7 @@
 #include <clocale>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <locale>
@@ -2394,6 +2396,72 @@ void TestRepeatGuard() {
     EXPECT(!navtools::IsRepeatedTap(edge, box, navtools::kTouchRepeatWindowMs));
 }
 
+void TestModeButtonFaces() {
+    using navtools::ModeButtonFace;
+    using navtools::ModeModifiers;
+    using navtools::ModeSubtitle;
+    using navtools::PanelMode;
+    const ModeModifiers none;
+    // Sem tecla: o ícone e a legenda seguem o modo gravado.
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, true, none).icon, "snap_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, true, none).subtitle == ModeSubtitle::Snap);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, false, none).icon, "snap_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, none).subtitle == ModeSubtitle::Free);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, none).icon, "lock_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Lock, false, none).subtitle == ModeSubtitle::Unlocked);
+    EXPECT(ModeButtonFace(PanelMode::Lock, true, none).subtitle == ModeSubtitle::Locked);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Together, true, none).icon, "together_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Together, false, none).subtitle == ModeSubtitle::Separate);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Adjust, false, none).icon, "adjust_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, none).subtitle == ModeSubtitle::Move);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Cent, true, none).icon, "cent_on") == 0);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Cent, false, none).icon, "cent_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Cent, false, none).subtitle == ModeSubtitle::OffCent);
+
+    // Cada tecla força só o seu modo.
+    ModeModifiers shift;
+    shift.shift = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, false, shift).icon, "snap_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, shift).on);
+    EXPECT(!ModeButtonFace(PanelMode::Lock, false, shift).on);
+    EXPECT(!ModeButtonFace(PanelMode::Adjust, false, shift).on);
+    ModeModifiers ctrl;
+    ctrl.ctrl = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, ctrl).icon, "lock_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Lock, false, ctrl).subtitle == ModeSubtitle::Locked);
+    EXPECT(!ModeButtonFace(PanelMode::Snap, false, ctrl).on);
+    ModeModifiers alt;
+    alt.alt = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Adjust, false, alt).icon, "adjust_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, alt).subtitle == ModeSubtitle::Adjust);
+
+    // Duas teclas: cada botão segue a sua. Together e CENT não têm tecla.
+    ModeModifiers two;
+    two.shift = true;
+    two.alt = true;
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, two).on);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, two).on);
+    EXPECT(!ModeButtonFace(PanelMode::Lock, false, two).on);
+    ModeModifiers all;
+    all.shift = all.ctrl = all.alt = true;
+    EXPECT(!ModeButtonFace(PanelMode::Together, false, all).on);
+    EXPECT(!ModeButtonFace(PanelMode::Cent, false, all).on);
+
+    // Trava que expira com Ctrl preso continua lock_on até soltar.
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, ctrl).icon, "lock_on") == 0);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, none).icon, "lock_off") == 0);
+    // Modo gravado ligado não desliga com a tecla.
+    EXPECT(ModeButtonFace(PanelMode::Snap, true, shift).on);
+
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Snap));
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Lock));
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Adjust));
+    EXPECT(!navtools::FaceDependsOnModifiers(PanelMode::Together));
+    EXPECT(!navtools::FaceDependsOnModifiers(PanelMode::Cent));
+    EXPECT(shift != none);
+    EXPECT(none == ModeModifiers());
+}
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -2419,6 +2487,7 @@ int main() {
     TestDisplayScale();
     TestTouchSizes();
     TestRepeatGuard();
+    TestModeButtonFaces();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;
