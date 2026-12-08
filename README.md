@@ -380,29 +380,54 @@ https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugin
 
 Uma vez em cada aparelho:
 
-1. **Opções → Plugins → Atualizar catálogo de plugins → Avançado**.
-2. Em **Personalizado**, cole a URL e toque em **Atualizar**.
-3. Escolha **NavTools** e **Instalar**.
+1. **Opções → Plugins → Configurações…** (**Settings…**), na caixa
+   **Catálogo de plugins**.
+2. Em **Selecionar catálogo de plugins**, escolha **custom**, cole a URL no
+   campo ao lado e toque em **Concluído** (**Done**).
+3. Toque em **Atualizar catálogo de plugins: custom**. A caixa passa a
+   mostrar **Último catálogo: custom**.
+4. Escolha **NavTools** e **Instalar** (ou **Atualizar**, se já estiver
+   instalado).
+
+No Windows, **Configurações…** só abre com o modo especialista. Feche o
+OpenCPN, abra `C:\ProgramData\opencpn\opencpn.ini` como administrador e
+acrescente, logo abaixo da linha `[PlugIns]`:
+
+```
+CatalogExpert=1
+```
 
 Depois, **Atualizar catálogo de plugins** traz o que for novo.
 
 - **Build de um PR:** a versão é `<X.Y.Z>+pr<N>.<run>`, por exemplo
-  `1.0.13+pr22.5`. Em **NavTools**, **Atualizar** (ou **Reinstalar**, quando o
-  PR tem a mesma versão da `main`) abre o seletor de versão; escolha a do PR.
-- **Voltar para a `main`:** o mesmo seletor, pelo **Reinstalar**,
-  escolhendo a versão sem `+pr`. Isso só funciona enquanto o PR e a `main`
-  têm a mesma versão `X.Y.Z`.
-- **Sem rebaixar:** o Plugin Manager não oferece uma versão mais antiga que
-  a instalada. Se o aparelho tem uma versão maior que todas as do catálogo
-  (por exemplo um build de teste importado à mão), a linha do NavTools só
-  mostra **Desinstalar**. Nesse caso, espere um build mais novo no catálogo e
-  use **Atualizar**. No Android, **Desinstalar** fechou o OpenCPN no teste
-  com a 1.0.17 e o plugin continuou instalado.
+  `1.0.13+pr22.5`. Em **NavTools**, o botão de ação abre o seletor de
+  versão; escolha a do PR.
+- **Qual botão aparece:** depende de como o NavTools foi instalado.
+  - Instalado pelo **Importar plugin**: só **Atualizar**, e só quando o
+    catálogo tem a mesma versão ou uma maior. Nunca **Reinstalar** nem
+    **Rebaixar**. Sem versão assim no catálogo, só aparece **Desinstalar**.
+  - Instalado ou atualizado pelo catálogo: **Atualizar**, **Reinstalar** ou
+    **Rebaixar** (**Update**, **Reinstall**, **Downgrade**), conforme a versão
+    instalada, sempre com o seletor de versão. Uma atualização pelo catálogo
+    basta para o NavTools importado passar a ser gerenciado pelo catálogo.
+- **Voltar para a `main`:** o mesmo seletor, escolhendo a versão sem `+pr`.
+- **Android, sem seta de atualização depois de uma importação:** uma
+  importação que falhou pode deixar vazio o arquivo
+  `Android/data/org.opencpn.opencpn/files/plugins/install_data/imports/navtools.xml`.
+  Sem o nome do plugin nesse arquivo, o OpenCPN não liga o NavTools às
+  entradas do catálogo, e o log mostra
+  `Trying to parse plugin without root node`. Pelo cabo USB não dá para
+  renomear, apagar nem substituir esse arquivo. Importe uma vez o tarball
+  Android que o catálogo lista (aba Releases): o OpenCPN reescreve o arquivo.
+  Depois use **Atualizar** pelo catálogo.
+- No Android, **Desinstalar** fechou o OpenCPN no teste com a 1.0.17 e o
+  plugin continuou instalado.
 - Quando o PR fecha, com ou sem merge, as entradas dele saem do catálogo.
 - PR de fork não entra no catálogo (o GitHub não dá permissão de escrita a
   ele).
 - Enquanto o catálogo personalizado está ativo, os plugins oficiais somem
-  da lista. Para voltar a eles: **Avançado → Usar padrão** e **Atualizar**.
+  da lista. Para voltar a eles: em **Configurações…** escolha **master** e
+  toque em **Atualizar catálogo de plugins**.
 - Sem internet, a atualização do catálogo falha com erro de download e a
   lista anterior continua. O plugin já instalado não muda.
 - Quem instalou da `latest` antes do catálogo não precisa reinstalar.
