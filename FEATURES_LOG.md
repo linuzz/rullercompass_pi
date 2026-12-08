@@ -528,7 +528,7 @@ Gerenciador e persistência, como na seção anterior:
 
 <a id="v1019-modos"></a>
 
-### 1.0.19 — botões de modo com ícone no painel
+### 1.0.19 — botões de modo com ícone no painel (PR #32)
 
 **Estado:** em vigor. A versão passa de `1.0.18` para `1.0.19`. Muda o controle de [acoplar](#v103-acoplar), [snap](#v103-snap), [trava](#v103-trava), [arraste](#v105-arraste) e [CENT](#v107-cent), não o que cada modo faz, a gravação nem as teclas. Substitui o desenho em código da [1.0.8](#v108-icones).
 
