@@ -37,3 +37,4 @@ Formato: item · onde fica (só quando há um arquivo ou símbolo do plugin) · 
 - Suporte ao Android: OpenGL ES 2, painel por toque, tarball `android-arm64` · `src/overlay_draw.cpp` · [Android, fase 2](FEATURES_LOG.md#android-fase2)
 - Apresentação no Android: painel embaixo, rolagem, tamanhos físicos do desktop · [Android, apresentação](FEATURES_LOG.md#android-apresentacao)
 - Este log, este mapa e as instruções que os protegem · `AGENTS.md`, `.cursor/rules/features-log.mdc` · [este log](FEATURES_LOG.md#este-log)
+- Leitura pelo mapa: este mapa e a Regra por inteiro, a entrada do log para o que a alteração toca · `FEATURES_MAP.md` · [leitura pelo mapa](FEATURES_LOG.md#este-log-mapa)

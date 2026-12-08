@@ -18,6 +18,8 @@ Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
+O mapa [`FEATURES_MAP.md`](FEATURES_MAP.md) é a lista lida primeiro: uma linha por item em vigor, com link para a seção correspondente aqui. O índice abaixo continua e é atualizado junto com o mapa. Ver [leitura pelo mapa](#este-log-mapa).
+
 ## O que continua em vigor
 
 - Plugin OpenCPN `navtools_pi`: uma régua paralela e um compasso náutico sobre a carta. Ver [1.0.0](#v100-plugin).
@@ -47,6 +49,7 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Suporte ao Android em tablet e celular: desenho do overlay em OpenGL ES 2, painel que cabe na tela e aceita toque para **Centralizar ERBL aqui**, e tarball `android-arm64` / `16` / `arm64`. O desktop registrado acima não muda. Ver [Android, fase 2](#android-fase2).
 - Apresentação no Android (celular e tablet, retrato e paisagem): painel na largura toda, embaixo da carta, com no máximo metade da altura, rolagem, rótulos que quebram linha e botão **Close** (**Fechar**); rótulos, traços, cruz e tolerâncias do toque no tamanho físico do desktop. O desktop não muda. Ver [Android, apresentação](#android-apresentacao).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
+- Leitura pelo mapa: quem altera o repositório lê por inteiro `FEATURES_MAP.md` e a Regra deste log, e lê aqui a seção de cada item que a alteração toca; mapa, índice e seção mudam no mesmo pull request. Ver [leitura pelo mapa](#este-log-mapa). Substitui a leitura do log inteiro pedida em [este log](#este-log).
 
 ## Histórico
 
@@ -528,3 +531,16 @@ Gerenciador e persistência, como na seção anterior:
 - Nenhuma funcionalidade listada pode ser modificada ou removida sem pedido expresso dele para modificá-la ou retirá-la.
 - Toda funcionalidade nova, alteração ou remoção pedida expressamente por ele entra neste log no mesmo pull request.
 - Quem for alterar o repositório lê este arquivo antes da alteração. As instruções dessa obrigação estão em `AGENTS.md` e em `.cursor/rules/features-log.mdc`. Essas instruções fazem parte deste pedido e não podem ser afrouxadas sem pedido expresso do Linus.
+
+<a id="este-log-mapa"></a>
+
+### Leitura pelo mapa
+
+**Estado:** em vigor. Pedido expresso do Linus em 2026-12-08, que autorizou mudar a entrada [Manutenção deste log](#este-log), `AGENTS.md` e `.cursor/rules/features-log.mdc` para a leitura pelo mapa: "Yes, authorize all 3". Substitui só a frase de [Manutenção deste log](#este-log) que manda ler este arquivo antes da alteração; o resto daquela entrada continua em vigor. Não altera o código C++ nem a versão do plugin.
+
+**Pedido:**
+
+- `FEATURES_MAP.md`, na raiz do repositório, é o mapa deste log: uma linha por item em vigor, com link para a seção correspondente aqui.
+- Quem for alterar o repositório lê por inteiro o mapa e a [Regra](#regra) deste log, e lê aqui a seção completa de cada item que a alteração toca.
+- Quando um item entra, muda ou sai, o mapa, o índice "O que continua em vigor" e a seção deste log são atualizados no mesmo pull request.
+- As instruções dessa obrigação estão em `AGENTS.md` e em `.cursor/rules/features-log.mdc`. Essas instruções, e o mapa, fazem parte deste pedido e não podem ser afrouxadas sem pedido expresso do Linus.
