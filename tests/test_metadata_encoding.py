@@ -35,8 +35,8 @@ def check_dialog_and_toolbar() -> None:
     if (ROOT / "src" / "navtools_icon.xpm").exists():
         raise SystemExit("o XPM antigo ainda está no repositório")
     rc = (ROOT / "src" / "navtools_pi.rc").read_text(encoding="utf-8")
-    if 'VALUE "FileVersion", "1.0.18"' not in rc or "return 18;" not in pi:
-        raise SystemExit("a versão do plugin não está na 1.0.18")
+    if 'VALUE "FileVersion", "1.0.19"' not in rc or "return 19;" not in pi:
+        raise SystemExit("a versão do plugin não está na 1.0.19")
     normal = (ROOT / "data" / "toolbar.svg").read_text(encoding="utf-8")
     rollover = (ROOT / "data" / "toolbar_rollover.svg").read_text(encoding="utf-8")
     toggled = (ROOT / "data" / "toolbar_toggled.svg").read_text(encoding="utf-8")
@@ -59,8 +59,8 @@ def check_dialog_and_toolbar() -> None:
     if path not in embedded:
         raise SystemExit("o traço ERBL embutido divergiu do SVG")
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    if "project(navtools_pi VERSION 1.0.18 " not in cmake:
-        raise SystemExit("CMakeLists não está na 1.0.18")
+    if "project(navtools_pi VERSION 1.0.19 " not in cmake:
+        raise SystemExit("CMakeLists não está na 1.0.19")
     if "toolbar_rollover.svg" not in cmake or "toolbar_toggled.svg" not in cmake:
         raise SystemExit("o tarball não empacota os três estados do ícone")
 

@@ -17,8 +17,8 @@ nome). A ligação ao painel fica para um ciclo seguinte.
 p. 16) e a geometria de `src/core/nav_session.h` (`ModeIconLayoutFor`,
 `ShipHullLocal`, `FourCrosshairTicks`): traços da mira cheios, casco como
 contorno de 2,5 unidades, proa a nordeste. O painel abre em OFF CENT, então
-`cent_off.svg` é o desenho inicial. Os botões CENT / OFF CENT do painel
-continuam desenhados em código (1.0.8); estes SVG não os substituem.
+`cent_off.svg` é o desenho inicial. Desde a 1.0.19 o botão CENT do painel
+usa `cent_on.svg` / `cent_off.svg`; o desenho em código da 1.0.8 saiu.
 
 ## Regras
 
@@ -41,8 +41,12 @@ MSC.1/Circ.1609. Esse ícone não muda.
   pictograma oposto, como **CENT** / **OFF CENT**: muda a forma, não só a cor,
   e sem barra diagonal (a barra é do **SLNC** da circular).
 - Nome: `<opção>_on.svg` e `<opção>_off.svg`.
-- O ícone mostra o modo gravado. Como `Shift`, `Ctrl` e `Alt` momentâneos e a
-  desativação automática da trava (10 min) aparecem fica decidido ao ligar os
-  ícones ao painel.
+- O ícone mostra o modo gravado. Com `Shift`, `Ctrl` ou `Alt` presos (só
+  desktop), o botão do modo da tecla mostra o modo em vigor (`snap_on`,
+  `lock_on`, `adjust_on`) até soltar, sem mudar o valor gravado. Ao fim dos
+  10 minutos da trava, o botão volta a `lock_off` sozinho.
+- No painel, o botão desenha a moldura de cantos arredondados e a legenda em
+  volta do SVG; a chapa do SVG continua quadrada. O tarball leva os 10 SVG
+  em `data/icons/` (sem `_template.svg` nem este README).
 
 `tests/test_mode_icons.py` confere estas regras.

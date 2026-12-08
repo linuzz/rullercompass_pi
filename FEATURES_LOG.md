@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL, do empacotamento Linux do Plugin Manager, do suporte Android e do catálogo de plugins próprio. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL, do empacotamento Linux do Plugin Manager, do suporte Android, do catálogo de plugins próprio e da 1.0.19. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -28,18 +28,18 @@ O mapa [`FEATURES_MAP.md`](FEATURES_MAP.md) é a lista lida primeiro: uma linha 
 - Publicação da release contínua `latest` e das tags `v*`, com os binários Windows, os tarballs Ubuntu e Flatpak e, desde o suporte Android, o tarball `android-arm64`. Ver [1.0.0, release](#v100-release), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2). Só a `main` e as tags `v*` publicam; um disparo manual em outro branch não troca a `latest`. Ver [catálogo de plugins](#catalogo).
 - Catálogo de plugins próprio numa URL fixa (`https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`), com o build da `main` e os builds dos PRs abertos, nos quatro alvos, para instalar e atualizar pelo Plugin Manager sem importar arquivo, inclusive no Android. Cada build tem nome de tarball único. Ver [catálogo de plugins](#catalogo).
 - Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows, os tarballs Linux e o tarball Android. Ver [PR #5](#pr5-latest), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
-- Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
-- Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
-- Trava na carta com `Ctrl` ou checkbox, com contagem regressiva oculta de 10 minutos. Ver [1.0.3, trava](#v103-trava).
+- Botão de modo para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar). A checkbox virou botão com ícone na [1.0.19](#v1019-modos).
+- Snap com `Shift` ou o botão de modo **Snap**: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
+- Trava na carta com `Ctrl` ou o botão de modo **Lock**, com contagem regressiva oculta de 10 minutos; ao fim, o botão volta a **Unlocked** sozinho. Ver [1.0.3, trava](#v103-trava) e [1.0.19](#v1019-modos).
 - Menu de contexto da carta com **Center ERBL here**. Em português, **Centralizar ERBL aqui**. O clique centraliza a régua (EBL) e o compasso (VRM) nesse ponto, mesmo soltos, passa de **CENT** para **OFF CENT** e abre o diálogo sem trocar o ponto pelo centro do viewport. Ver [1.0.11, menu](#v111-menu). Substitui o texto e o efeito da [1.0.4](#v104-menu).
 - Direção da régua pela projeção Mercator exata, estável no zoom. Ver [1.0.5, direção](#v105-direcao).
-- Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o checkbox correspondente. Ver [1.0.5, arraste](#v105-arraste). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
+- Arraste padrão move o conjunto; mudar raio ou ângulo exige `Alt` ou o botão de modo **Adjust**. Ver [1.0.5, arraste](#v105-arraste) e [1.0.19](#v1019-modos). Substitui o arraste da 1.0.0 e a regra da 1.0.3 em que a circunferência só mudava o raio.
 - Campos numéricos aceitam `.` e `,` como o mesmo separador decimal. Ver [1.0.5, decimais](#v105-decimais). No Windows, digitar e colar a vírgula funciona desde a [1.0.6](#v106-virgula), entregue no PR #10.
 - O diálogo **Ferramentas náuticas** não tem mais o texto de rodapé, e o tamanho acompanha o que ficou. Ver [1.0.7, diálogo](#v107-dialogo). Substitui a frase da 1.0.5 que pedia esse texto.
 - Fechar o diálogo ou soltar o botão da barra esconde a linha e o círculo, sincroniza o botão e devolve o clique à carta. Ver [1.0.7, diálogo](#v107-dialogo).
 - Abrir o diálogo pelo botão da barra mostra a linha e o círculo no centro da carta visível. Ver [1.0.7, diálogo](#v107-dialogo).
 - O botão da barra é o símbolo **ERBL**. No estado normal a chapa é a cor da barra e as letras são o cinza dos ícones nativos; rollover e toggled têm destaque legível. Ver [1.0.10, ícone](#v110-erbl). Substitui o fundo transparente e as cores da [1.0.7](#v107-erbl) e da [1.0.8](#v108-icones). O nome do SVG continua levando a versão, e o ícone do Plugin Manager continua o ERBL de fundo transparente.
-- **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. No Windows o traço desses botões fica transparente e centrado dentro do botão. Ver [1.0.8, ícones](#v108-icones).
+- **CENT** fixa a linha e o círculo no próprio navio; **OFF CENT** deixa os dois livres. O diálogo abre sempre em **OFF CENT**. Arrastar para mover passa de **CENT** para **OFF CENT**. Ver [1.0.7, CENT](#v107-cent). Substitui a checkbox de ownship pedida no mesmo ciclo e retirada antes de ser publicada. Desde a [1.0.19](#v1019-modos), um só botão alterna entre os dois, com os ícones `cent_on` / `cent_off`; substitui os dois botões desenhados em código da [1.0.8](#v108-icones).
 - A interface visível segue o idioma do OpenCPN. A fonte no código é inglês, com `_()` e o catálogo `opencpn-navtools_pi`. Português (`pt_BR` e `pt`) vem do `.mo`. Inglês, e qualquer idioma sem tradução, fica em inglês. As siglas **EBL**, **VRM**, **ERBL**, **CENT** e **OFF CENT** e as unidades **NM** e **°** não mudam. O nome do plugin continua **NavTools** nos dois idiomas. Ver [1.0.9, idiomas](#v109-i18n) e [1.0.11, siglas](#v111-siglas).
 - Os textos da interface que nomeiam a régua levam **(EBL)** e os que nomeiam o compasso levam **(VRM)**, em inglês e em português. Ver [1.0.11, siglas](#v111-siglas).
 - Os números exibidos usam ponto decimal, no padrão inglês. Digitar e colar ponto ou vírgula continua intercambiável. Ver [1.0.9, números](#v109-numeros).
@@ -48,6 +48,7 @@ O mapa [`FEATURES_MAP.md`](FEATURES_MAP.md) é a lista lida primeiro: uma linha 
 - Tarballs Linux do Plugin Manager, instaláveis por **Opções → Plugins → Importar plugin**: Ubuntu 24.04 (`ubuntu-x86_64` / `24.04` / `x86_64`) e Flatpak oficial (`flatpak-x86_64` / `25.08` / `x86_64`). Ver [Linux, fase 1](#linux-fase1).
 - Suporte ao Android em tablet e celular: desenho do overlay em OpenGL ES 2, painel que cabe na tela e aceita toque para **Centralizar ERBL aqui**, e tarball `android-arm64` / `16` / `arm64`. O desktop registrado acima não muda. Ver [Android, fase 2](#android-fase2).
 - Apresentação no Android (celular e tablet, retrato e paisagem): painel na largura toda, embaixo da carta, com no máximo metade da altura, rolagem, rótulos que quebram linha e botão **Close** (**Fechar**); rótulos, traços, cruz e tolerâncias do toque no tamanho físico do desktop. O desktop não muda. Ver [Android, apresentação](#android-apresentacao).
+- Os cinco modos (Snap, Lock, Together, Adjust, CENT) são botões de cantos arredondados no painel, com o ícone de `data/icons/` do modo gravado e uma legenda de até 10 caracteres; um toque troca o modo. Com `Shift`, `Ctrl` ou `Alt` presos, o botão do modo da tecla mostra o modo em vigor até soltar (só desktop). Os 10 SVG vão nos tarballs dos quatro alvos. Ver [1.0.19, botões de modo](#v1019-modos).
 - Este log, e a proibição de alterar ou remover qualquer funcionalidade listada sem pedido expresso do Linus. Ver [este log](#este-log).
 - Leitura pelo mapa: quem altera o repositório lê por inteiro `FEATURES_MAP.md` e a Regra deste log, e lê aqui a seção de cada item que a alteração toca; mapa, índice e seção mudam no mesmo pull request. Ver [leitura pelo mapa](#este-log-mapa). Substitui a leitura do log inteiro pedida em [este log](#este-log).
 
@@ -134,6 +135,8 @@ O que permanece:
 
 **Estado:** em vigor. A versão passou de `1.0.2` para `1.0.3`.
 
+**1.0.19:** a checkbox virou o botão de modo **Together** / **Separate** (**Juntos** / **Separados**), com o texto antigo na dica; o que faz e a gravação continuam os desta seção. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido:** checkbox no painel **Ferramentas náuticas**, em português, com o texto **Manter régua e compasso juntos**, gravado no `wxFileConfig` junto com as demais configurações. O texto visível passou a **Manter régua (EBL) e compasso (VRM) juntos** na [1.0.11](#v111-siglas). O que a checkbox faz continua o desta seção.
 
 - Marcado, alinha imediatamente os dois no mesmo ponto geográfico: a régua passa pelo centro do compasso. Se só a régua já tinha posição, o compasso vai até ela.
@@ -151,6 +154,8 @@ O pedido original desta versão dizia que arrastar a circunferência só alterav
 
 **Estado:** em vigor, no mesmo PR e na mesma versão `1.0.3`.
 
+**1.0.19:** o checkbox virou o botão de modo **Snap** / **Free** (**Grudado** / **Solto**); com `Shift` preso o botão mostra **Snap**. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido:** grudar a régua e o compasso quando o usuário segura `Shift` durante o arraste, ou quando o checkbox **Grudar na tangente/centro (ou Shift)** está marcado. O checkbox fica gravado no `wxFileConfig`. `Shift` gruda só naquele arraste.
 
 Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter régua e compasso juntos** marcado, o acoplamento continua movendo os dois juntos e o snap não briga com ele.
@@ -164,6 +169,8 @@ Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter 
 ### 1.0.3 — trava na carta (PR #6)
 
 **Estado:** em vigor, no mesmo PR e na mesma versão `1.0.3`.
+
+**1.0.19:** o checkbox virou o botão de modo **Locked** / **Unlocked** (**Travado** / **Destravado**); com `Ctrl` preso o botão mostra **Locked**, e ao fim dos 10 minutos volta a **Unlocked** sozinho. Continua sem contagem e sem gravar. Ver [1.0.19, botões de modo](#v1019-modos).
 
 **Pedido:** travar a régua e o compasso na carta para não interferir na seleção de objetos, enquanto `Ctrl` está preso (`ControlDown`) ou enquanto o checkbox **Travar na carta (ou Ctrl)** está marcado.
 
@@ -206,6 +213,8 @@ Vale com o acoplamento desmarcado e as duas ferramentas visíveis. Com **Manter 
 ### 1.0.5 — arraste move; ajuste só com `Alt` ou checkbox (PR #8)
 
 **Estado:** em vigor. Substitui o arraste da [1.0.0](#v100-plugin) e a regra da [1.0.3](#v103-acoplar) em que arrastar a circunferência só mudava o raio.
+
+**1.0.19:** o checkbox virou o botão de modo **Adjust** / **Move** (**Ajustar** / **Mover**); com `Alt` preso o botão mostra **Adjust**. Ver [1.0.19, botões de modo](#v1019-modos).
 
 **Pedido:** por padrão, o arraste move o conjunto e mantém distância e ângulo. Modificar o raio (distância) ou o ângulo exige segurar `Alt` ou marcar o checkbox.
 
@@ -274,6 +283,8 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 **Estado:** em vigor. Substitui a [checkbox](#v107-checkbox). A versão continua `1.0.7`.
 
+**1.0.19:** os dois botões e o destaque em negrito são **substituídos** por um botão que alterna, com os ícones `cent_on` / `cent_off` e a legenda **CENT** / **OFF CENT**. O que cada modo faz, a abertura em **OFF CENT** e a saída para **OFF CENT** no arraste continuam. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido:** no diálogo **Ferramentas náuticas**, dois botões de modo com os ícones da IMO MSC.1/Circ.1609 (Anexo, pág. 16), não uma checkbox.
 
 - **Centred (`CENT`).** Contorno de casco com a proa para nordeste (cima-direita), no centro de uma mira de quatro traços (em cima, embaixo, esquerda e direita). Fixa a âncora da régua e o centro do compasso no próprio navio (`SetPositionFix` / `SetPositionFixEx`) e acompanha o movimento enquanto o botão está selecionado. Com fix válido, os dois passam a aparecer nesse ponto. Sem fix, o modo fica armado e o primeiro fix válido leva os dois até o navio.
@@ -288,6 +299,8 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 
 **Estado:** em vigor, salvo a chapa e as cores do ícone da barra, **substituídas** pela [1.0.10](#v110-erbl). A versão passa de `1.0.7` para `1.0.8`. Não substitui o símbolo [ERBL](#v107-erbl) nem os modos [CENT / OFF CENT](#v107-cent): faz esses dois pedidos aparecerem como foram descritos. O nome do SVG com a versão, os três estados no tarball, o ícone transparente do Plugin Manager e o desenho de CENT / OFF CENT continuam valendo.
 
+**1.0.19:** o desenho em código dos botões **CENT** / **OFF CENT** é **substituído** pelo botão de modo com os SVG `cent_on` / `cent_off`, dentro de uma moldura arredondada; o ícone da barra desta seção continua. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido:** no Windows (OpenCPN Win32, wxWidgets 3.2.8), a `1.0.7` ainda mostrava o ícone antigo quando o botão da barra não estava selecionado, e os símbolos `CENT` e `OFF CENT` saíam da borda superior do botão com um retângulo branco.
 
 - O símbolo **ERBL** aparece em todos os estados da barra: normal (não selecionado), rollover e toggled. Fundo transparente, cinza-claro monocromático, no jeito dos outros ícones da barra. O estado normal não reutiliza o arquivo `navtools_pi_toolbar.svg`, porque o OpenCPN guarda o PNG renderizado pelo caminho do arquivo e esse nome ainda tinha o quadrado branco com círculo azul e linha laranja. O nome do SVG leva a versão do plugin. O ícone do gerenciador (`GetPlugInBitmap`) e o fallback de `InsertPlugInTool` são o mesmo ERBL, sem o XPM antigo. O tarball leva os três SVG (normal, rollover e toggled), todos ERBL.
@@ -298,6 +311,8 @@ O pedido da [1.0.5](#v105-decimais) permanece. Esta seção foi marcada como ent
 ### 1.0.9 — idiomas da interface
 
 **Estado:** em vigor. A versão passa de `1.0.8` para `1.0.9`.
+
+**1.0.19:** entram as legendas dos botões de modo, traduzidas no `po/pt_BR.po`; **CENT** e **OFF CENT** continuam sem tradução. Ver [1.0.19, botões de modo](#v1019-modos).
 
 **Pedido:** internacionalização completa da interface do `navtools_pi`. Todo o texto visível ao usuário segue o idioma configurado no OpenCPN. Em português (`pt_BR` ou `pt`) a interface aparece em português. Em inglês, e em qualquer idioma sem tradução, aparece em inglês. Não muda comportamento, layout, ícones, atalhos nem persistência: só os textos.
 
@@ -356,6 +371,8 @@ O que passa a valer:
 ### 1.0.11 — siglas (EBL) e (VRM)
 
 **Estado:** em vigor. A versão passa de `1.0.10` para `1.0.11`. Não muda o desenho, o arraste, o snap, a trava, os números, o nome **NavTools** nem o ícone ERBL da [1.0.10](#v110-erbl). O comportamento que as seções anteriores descrevem continua; o que muda nelas é o texto visível, como indicado em cada uma.
+
+**1.0.19:** o texto das antigas checkboxes, com **(EBL)** e **(VRM)**, passa à dica e ao nome dos botões de modo. Ver [1.0.19, botões de modo](#v1019-modos).
 
 **Pedido:** em todo texto de interface em que apareça `Parallel ruler` ou `ruler`, incluir `(EBL)`. Em todo texto em que apareça `Nautical dividers` ou `dividers`, incluir `(VRM)`. Vale para rótulos, descrições e tooltips. Exemplos: `Parallel ruler (EBL)`, `Nautical dividers (VRM)`, `Keep ruler (EBL) and dividers (VRM) together`. A tradução em `po/pt_BR.po` acompanha: `Régua paralela (EBL)`, `Compasso náutico (VRM)`, `Manter régua (EBL) e compasso (VRM) juntos`. As siglas **EBL**, **VRM** e **ERBL** não são traduzidas. `GetCommonName` continua **NavTools**.
 
@@ -455,6 +472,8 @@ Gerenciador e persistência, como na seção anterior:
 
 **Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`, nem o desenho, o arraste, o snap, a trava, o CENT, o menu, os números, o ícone ERBL nem as marcações gravadas. O `metadata.xml` do Windows continua em Windows-1252, como na [1.0.1](#v101-win32). O catálogo `share/locale/<idioma>/LC_MESSAGES/` ao lado de `lib/opencpn/libnavtools_pi.so` continua o da [1.0.9](#v109-i18n).
 
+**1.0.19:** o tarball leva também os 10 ícones de modo em `share/opencpn/plugins/navtools_pi/data/icons/`, e `cmake/check_linux_tarball.py` exige os 10, cada um um SVG. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido:** deixar os tarballs Linux prontos para instalação direta em **Opções → Plugins → Importar plugin**, no Ubuntu nativo e no Flatpak.
 
 - `NAVTOOLS_TARGET`, `NAVTOOLS_TARGET_VERSION` e `NAVTOOLS_TARGET_ARCH` são variáveis CMake. O padrão do Ubuntu nativo é `ubuntu-x86_64` / `24.04` / `x86_64`. O OpenCPN 5.12.4 grava `PKG_TARGET` como `ubuntu-` mais a arquitetura; o infixo `-wx32` só é acrescentado no Ubuntu 22.04, e um metadata `ubuntu-wx32-x86_64` seria recusado na importação do 24.04. O build Flatpak sobrescreve o trio.
@@ -471,6 +490,8 @@ Gerenciador e persistência, como na seção anterior:
 ### Android, fase 2 — tablet e celular
 
 **Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.11`. Não muda o desenho desktop (OpenGL de compatibilidade e DC), o arraste, o snap, a trava, o CENT, o menu de contexto, os números, o ícone ERBL, as marcações gravadas no desktop, nem os tarballs Windows, Ubuntu e Flatpak. O gerenciador das marcações continua abrindo para o lado no desktop, como nas [marcações gravadas](#lapis).
+
+**1.0.19:** o tarball `android-arm64` leva os 10 ícones de modo, como os tarballs Linux. Ver [1.0.19, botões de modo](#v1019-modos).
 
 **Pedido:** suporte ao Android (tablet e celular) para o plugin, com overlay em OpenGL ES 2, painel utilizável no toque e em tela estreita, e tarball oficial `android-arm64`.
 
@@ -490,6 +511,8 @@ Gerenciador e persistência, como na seção anterior:
 
 **Estado:** em vigor. Versão `1.0.13`; toque corrigido na `1.0.14`, na `1.0.15`, na `1.0.16`, na `1.0.17` e na `1.0.18`. Não muda o desktop (Windows, Ubuntu, Flatpak): lá a escala é 1 e os caminhos de desenho, de toque e do painel são os de antes. Não muda o que as ferramentas fazem. Amplia a [Android, fase 2](#android-fase2) quanto ao lugar e ao tamanho do painel.
 
+**1.0.19:** o filtro de toque (rajada, clique sem toque, redesenho forçado, log `navtools touch`) vale para os botões de modo, que ocupam o lugar das caixas de marcar desses modos; o botão tem pelo menos a altura de um botão de dedo. Ver [1.0.19, botões de modo](#v1019-modos).
+
 **Pedido** (Linus, 2026-12-07, com captura do SM-S938B): "We need to improve the presentation on android", com painel embaixo na largura toda, celular em retrato e paisagem e também tablet (sem teste em tablet por enquanto).
 
 - Escala da tela: no Android, os tamanhos em pixel pensados para o desktop a 96 dpi são multiplicados pela densidade da tela, calculada pela largura em pixels e pela largura física que o OpenCPN mede (`PlugInGetDisplaySizeMM`). No SM-S938B fica perto de 4,7. Se a densidade não for plausível na largura atual, usa o lado menor da tela.
@@ -502,6 +525,22 @@ Gerenciador e persistência, como na seção anterior:
 - **Arrastar na carta, 1.0.16** (relato do Linus, 2026-12-07: "dragging the line and circle works for a moment, then everything including the chart moves together"): no Android o OpenCPN arrasta e dá zoom na carta por eventos de gesto do seu `wxQt` (`wxEVT_QT_PANGESTURE` e `wxEVT_QT_PINCHGESTURE`), que não passam pelo `MouseEventHook`. Enquanto o plugin arrasta a régua, o compasso, a cruz ou a seleção, esses eventos são descartados; fora disso a carta arrasta e dá zoom como antes. O log registra cada bloqueio (`navtools gesture`).
 - **Toque, 1.0.17** (teste e log do Linus no SM-S938B, 2026-12-07: "At first the checkbox worked. But then I had to click the ERBL icon to disable and enable it again and it would be altered. The same with the scrolling."): no Android o painel não se redesenhava depois de uma mudança até ser escondido e mostrado de novo. Depois de cada clique que vale e de cada rolagem, o painel se redesenha pelo wx e pelo Qt e anda 1 pixel e volta, o que faz o Android recompor a janela. Um toque ao lado do quadrado da caixa de marcar, ou que escorrega antes de soltar, chegava à caixa sem marcá-la: se o press e o release foram na mesma caixa e o clique não veio, o painel marca a caixa. A janela das repetições cai de 0,45 s para 0,35 s, porque dois toques de propósito no mesmo botão a 0,42 s um do outro contavam como um. O log registra cada redesenho e cada caixa marcada pelo painel.
 - **Toque, 1.0.18** (gravação da tela e relato do Linus no SM-S938B, 2026-12-07: depois de **Center ERBL here** ou **Save marking** e de tocar na carta, o botão continuava em "Tap the chart" ou "Cancel selection" e precisava de dois toques; **Show markings** muito apertado; o ✓ do teclado em True bearing não fechava o teclado): o painel também se redesenha quando a mudança vem da carta (botões que voltam ao normal, marcação e raio depois de um arrasto, caixas marcadas pelo plugin, lista de marcações depois de salvar, renomear ou apagar, teclado que abre ou fecha); mudanças seguidas, como num arrasto, redesenham no máximo a cada 0,15 s. No Android as marcações salvas ficam na mesma rolagem do painel, abaixo dos controles, com o texto na largura do painel e os botões **Center chart**, **Edit** e **Delete** em tamanho de dedo; ao mostrar, o painel rola até elas. Os botões cujo rótulo muda têm a largura do rótulo mais longo ("Cancel selection" não sai mais cortado). O ✓ em True bearing aplica o valor e fecha o teclado; em Radius continua passando para True bearing. Um clique só vale se o toque chegou ao próprio controle antes (a rajada traz cliques sem toque). O `opencpn.log` nomeia cada controle, registra rolagem, marcação e raio a cada redesenho, teclado, abrir e fechar do painel e marcações, e o começo e o fim de cada arrasto na carta com o total de gestos de pan bloqueados, até 2000 linhas.
+
+<a id="v1019-modos"></a>
+
+### 1.0.19 — botões de modo com ícone no painel
+
+**Estado:** em vigor. A versão passa de `1.0.18` para `1.0.19`. Muda o controle de [acoplar](#v103-acoplar), [snap](#v103-snap), [trava](#v103-trava), [arraste](#v105-arraste) e [CENT](#v107-cent), não o que cada modo faz, a gravação nem as teclas. Substitui o desenho em código da [1.0.8](#v108-icones).
+
+**Pedido** (Linus, 2026-12-08): "the Ferramentas náuticas panel shows the mode icons from repo/data/icons/ (snap, lock, together, adjust, cent; _on/_off each). Each icon shows the stored mode, and one tap switches it." E: "Buttons should have rounded corners. buttons should have a subtitle describing with max 10 characters in which mode it is in". Autorização das mudanças nos itens em vigor, 2026-12-08: "approve the plan and authorize the 11 core function changes".
+
+- Cinco botões numa fileira que quebra linha: **Snap**, **Lock**, **Together**, **Adjust** e **CENT**. Cada um tem moldura de cantos arredondados desenhada pelo plugin, o ícone `<modo>_on` ou `<modo>_off` de `data/icons/` (a chapa quadrada do SVG fica dentro da moldura) e a legenda embaixo, no mesmo controle.
+- Legendas, no máximo 10 caracteres nos dois idiomas (`tests/test_i18n.py` confere): Snap / Free (Grudado / Solto), Locked / Unlocked (Travado / Destravado), Together / Separate (Juntos / Separados), Adjust / Move (Ajustar / Mover), CENT / OFF CENT (sem tradução).
+- Um toque ou clique (ou Espaço / Enter com o foco no botão) troca o modo. Together, Snap e Adjust continuam gravados; Lock não; o diálogo abre em **OFF CENT**.
+- As checkboxes desses quatro modos e os dois botões **CENT** / **OFF CENT** saem. O texto antigo de cada checkbox fica na dica e no nome do controle.
+- Com `Shift`, `Ctrl` ou `Alt` presos (só desktop), o botão **Snap**, **Lock** ou **Adjust** mostra o modo em vigor (`snap_on`, `lock_on`, `adjust_on`) até soltar; o valor gravado não muda. As teclas vêm do `KeyboardEventHook`, que continua devolvendo a tecla à carta, e do `MouseEventHook`; um soltar perdido se corrige no próximo movimento do mouse na carta ou nos botões.
+- Ao fim dos 10 minutos da trava, o botão vira `lock_off` / **Unlocked** sem tocar no painel; no Android, com o redesenho forçado.
+- Os 10 SVG vão nos tarballs Win32 (`plugins/navtools_pi/data/icons/`), Ubuntu, Flatpak e Android (`share/opencpn/plugins/navtools_pi/data/icons/`); `_template.svg` e o README ficam fora. `cmake/check_win_tarball.py` e `cmake/check_linux_tarball.py` exigem os 10. O plugin acha a pasta por `GetPluginDataDir` e desenha cada SVG com `GetBitmapFromSVGFile`; sem o arquivo, o botão mostra só a legenda e registra a falta no `opencpn.log`.
 
 <a id="catalogo"></a>
 

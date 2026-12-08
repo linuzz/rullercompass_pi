@@ -168,9 +168,9 @@ def main() -> int:
     require("kDisplayedDecimalSeparator" in panel, "o campo numérico não usa o ponto de exibição")
     require("wxLOCALE_DECIMAL_POINT" not in panel and "LocaleSeparator" not in panel,
             "o campo voltou a seguir o separador do locale")
-    require('GetPlugInVersionPatch() { return 18; }' in pi, "patch da versão")
+    require('GetPlugInVersionPatch() { return 19; }' in pi, "patch da versão")
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    require("project(navtools_pi VERSION 1.0.18 " in cmake, "CMake não está na 1.0.18")
+    require("project(navtools_pi VERSION 1.0.19 " in cmake, "CMake não está na 1.0.19")
     require("share/locale/pt_BR/LC_MESSAGES" in cmake and "share/locale/pt/LC_MESSAGES" in cmake,
             "o pacote não instala o locale")
 
