@@ -482,7 +482,7 @@ Gerenciador e persistência, como na seção anterior:
 
 <a id="catalogo"></a>
 
-### Catálogo de plugins próprio (ciclo 003)
+### Catálogo de plugins próprio (PR #24)
 
 **Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.12`, nem o código C++. Altera, com autorização expressa do Linus no planejamento (2026-12-07, "Approve all"), a [1.0.0, release](#v100-release) e a [1.0.1](#v101-win32), como indicado nelas. A limpeza da `latest` do [PR #5](#pr5-latest) não muda.
 
