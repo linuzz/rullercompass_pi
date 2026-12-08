@@ -53,6 +53,7 @@ public:
     bool RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPort* viewport, int canvas_index, int priority) override;
     bool MouseEventHook(wxMouseEvent& event) override;
     bool KeyboardEventHook(wxKeyEvent& event) override;
+    void TrackHeldModifiers(bool shift, bool ctrl, bool alt);
 
     void OnRulerEnabled(bool enabled) override;
     void OnRulerBearing(double degrees) override;
@@ -109,6 +110,7 @@ private:
     void ReleaseAreaCapture();
     double ClickRadiusPx() const;
     double UiScale() const override;
+    wxBitmap ModeIconBitmap(const char* name, int side) override;
     const navtools::PencilMark* FindPencil(const std::string& id) const;
     void RefreshCanvases() const;
     void CancelDrag(bool save);

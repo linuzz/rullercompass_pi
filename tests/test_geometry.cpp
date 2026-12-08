@@ -2,6 +2,7 @@
 #include "erbl_icon.h"
 #include "label_texture.h"
 #include "mode_button_layout.h"
+#include "mode_buttons.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
@@ -10,6 +11,7 @@
 #include <clocale>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <locale>
@@ -2164,6 +2166,36 @@ bool InsideButton(const ModeButtonLayout& layout, int width, int height, int mar
     return icon && text && order && layout.icon_side > 0;
 }
 
+void TestRoundedIconCorners() {
+    constexpr int kSide = 48;
+    constexpr double kRadius = 6.0;
+    // Canto cortado, meio e bordas retas mantidos, mesmo corte nos quatro cantos.
+    EXPECT(RoundedSquareAlpha(0, 0, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide - 1, 0, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(0, kSide - 1, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide - 1, kSide - 1, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide / 2, kSide / 2, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(kSide / 2, 0, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(0, kSide / 2, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(6, 6, kSide, kRadius) == 255);
+    for (int y = 0; y < kSide; ++y) {
+        for (int x = 0; x < kSide; ++x) {
+            const int a = RoundedSquareAlpha(x, y, kSide, kRadius);
+            EXPECT(a == RoundedSquareAlpha(kSide - 1 - x, y, kSide, kRadius));
+            EXPECT(a == RoundedSquareAlpha(x, kSide - 1 - y, kSide, kRadius));
+        }
+    }
+    // Borda suave: algum pixel da curva fica entre 0 e 255.
+    bool partial = false;
+    for (int i = 0; i < 6; ++i) {
+        const int a = RoundedSquareAlpha(i, 1, kSide, kRadius);
+        partial = partial || (a > 0 && a < 255);
+    }
+    EXPECT(partial);
+    EXPECT(RoundedSquareAlpha(0, 0, kSide, 0.0) == 255);
+    EXPECT(RoundedSquareAlpha(kSide, 0, kSide, kRadius) == 0);
+}
+
 void TestModeButtonAndErblIcon() {
     constexpr int kMargin = 8;
     constexpr int kGap = 4;
@@ -2394,6 +2426,72 @@ void TestRepeatGuard() {
     EXPECT(!navtools::IsRepeatedTap(edge, box, navtools::kTouchRepeatWindowMs));
 }
 
+void TestModeButtonFaces() {
+    using navtools::ModeButtonFace;
+    using navtools::ModeModifiers;
+    using navtools::ModeSubtitle;
+    using navtools::PanelMode;
+    const ModeModifiers none;
+    // Sem tecla: o ícone e a legenda seguem o modo gravado.
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, true, none).icon, "snap_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, true, none).subtitle == ModeSubtitle::Snap);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, false, none).icon, "snap_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, none).subtitle == ModeSubtitle::Free);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, none).icon, "lock_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Lock, false, none).subtitle == ModeSubtitle::Unlocked);
+    EXPECT(ModeButtonFace(PanelMode::Lock, true, none).subtitle == ModeSubtitle::Locked);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Together, true, none).icon, "together_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Together, false, none).subtitle == ModeSubtitle::Separate);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Adjust, false, none).icon, "adjust_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, none).subtitle == ModeSubtitle::Move);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Cent, true, none).icon, "cent_on") == 0);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Cent, false, none).icon, "cent_off") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Cent, false, none).subtitle == ModeSubtitle::OffCent);
+
+    // Cada tecla força só o seu modo.
+    ModeModifiers shift;
+    shift.shift = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Snap, false, shift).icon, "snap_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, shift).on);
+    EXPECT(!ModeButtonFace(PanelMode::Lock, false, shift).on);
+    EXPECT(!ModeButtonFace(PanelMode::Adjust, false, shift).on);
+    ModeModifiers ctrl;
+    ctrl.ctrl = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, ctrl).icon, "lock_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Lock, false, ctrl).subtitle == ModeSubtitle::Locked);
+    EXPECT(!ModeButtonFace(PanelMode::Snap, false, ctrl).on);
+    ModeModifiers alt;
+    alt.alt = true;
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Adjust, false, alt).icon, "adjust_on") == 0);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, alt).subtitle == ModeSubtitle::Adjust);
+
+    // Duas teclas: cada botão segue a sua. Together e CENT não têm tecla.
+    ModeModifiers two;
+    two.shift = true;
+    two.alt = true;
+    EXPECT(ModeButtonFace(PanelMode::Snap, false, two).on);
+    EXPECT(ModeButtonFace(PanelMode::Adjust, false, two).on);
+    EXPECT(!ModeButtonFace(PanelMode::Lock, false, two).on);
+    ModeModifiers all;
+    all.shift = all.ctrl = all.alt = true;
+    EXPECT(!ModeButtonFace(PanelMode::Together, false, all).on);
+    EXPECT(!ModeButtonFace(PanelMode::Cent, false, all).on);
+
+    // Trava que expira com Ctrl preso continua lock_on até soltar.
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, ctrl).icon, "lock_on") == 0);
+    EXPECT(std::strcmp(ModeButtonFace(PanelMode::Lock, false, none).icon, "lock_off") == 0);
+    // Modo gravado ligado não desliga com a tecla.
+    EXPECT(ModeButtonFace(PanelMode::Snap, true, shift).on);
+
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Snap));
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Lock));
+    EXPECT(navtools::FaceDependsOnModifiers(PanelMode::Adjust));
+    EXPECT(!navtools::FaceDependsOnModifiers(PanelMode::Together));
+    EXPECT(!navtools::FaceDependsOnModifiers(PanelMode::Cent));
+    EXPECT(shift != none);
+    EXPECT(none == ModeModifiers());
+}
+
 int main() {
     TestLabelTextureOrientation();
     TestAngles();
@@ -2414,11 +2512,13 @@ int main() {
     TestCenterErbl();
     TestDialogAndShipCentre();
     TestModeButtonAndErblIcon();
+    TestRoundedIconCorners();
     TestDisplayedDecimalPoint();
     TestTouchLayout();
     TestDisplayScale();
     TestTouchSizes();
     TestRepeatGuard();
+    TestModeButtonFaces();
     const int pencil_failed = RunPencilTests();
     std::cout << "navtools geometria: " << g_passed << " passaram, " << g_failed << " falharam\n";
     return g_failed + pencil_failed == 0 ? 0 : 1;

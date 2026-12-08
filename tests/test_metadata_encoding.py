@@ -23,8 +23,8 @@ def check_dialog_and_toolbar() -> None:
         raise SystemExit("o diálogo deixou de ajustar o tamanho ao conteúdo")
     if "wxBitmap(kSize, kSize, 24)" in panel or "SetBitmap(" in panel:
         raise SystemExit("CENT/OFF CENT ainda desenham um bitmap opaco")
-    if "LayoutModeButton" not in panel or "FromDIP(8)" not in panel:
-        raise SystemExit("CENT/OFF CENT perderam a margem interna")
+    if "LayoutModeButton" not in panel or "RoundedSquareAlpha" not in panel:
+        raise SystemExit("os botões de modo perderam a moldura arredondada do ícone")
     pi = (ROOT / "src" / "navtools_pi.cpp").read_text(encoding="utf-8")
     if '"navtools_pi_toolbar.svg"' in pi or "navtools_icon.xpm" in pi:
         raise SystemExit("o estado normal da barra ainda aponta para o ícone antigo")
@@ -35,8 +35,8 @@ def check_dialog_and_toolbar() -> None:
     if (ROOT / "src" / "navtools_icon.xpm").exists():
         raise SystemExit("o XPM antigo ainda está no repositório")
     rc = (ROOT / "src" / "navtools_pi.rc").read_text(encoding="utf-8")
-    if 'VALUE "FileVersion", "1.0.18"' not in rc or "return 18;" not in pi:
-        raise SystemExit("a versão do plugin não está na 1.0.18")
+    if 'VALUE "FileVersion", "1.0.19"' not in rc or "return 19;" not in pi:
+        raise SystemExit("a versão do plugin não está na 1.0.19")
     normal = (ROOT / "data" / "toolbar.svg").read_text(encoding="utf-8")
     rollover = (ROOT / "data" / "toolbar_rollover.svg").read_text(encoding="utf-8")
     toggled = (ROOT / "data" / "toolbar_toggled.svg").read_text(encoding="utf-8")
@@ -59,8 +59,8 @@ def check_dialog_and_toolbar() -> None:
     if path not in embedded:
         raise SystemExit("o traço ERBL embutido divergiu do SVG")
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    if "project(navtools_pi VERSION 1.0.18 " not in cmake:
-        raise SystemExit("CMakeLists não está na 1.0.18")
+    if "project(navtools_pi VERSION 1.0.19 " not in cmake:
+        raise SystemExit("CMakeLists não está na 1.0.19")
     if "toolbar_rollover.svg" not in cmake or "toolbar_toggled.svg" not in cmake:
         raise SystemExit("o tarball não empacota os três estados do ícone")
 

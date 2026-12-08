@@ -357,7 +357,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 18; }
+int navtools_pi::GetPlugInVersionPatch() { return 19; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
@@ -417,7 +417,7 @@ void navtools_pi::SetColorScheme(PI_ColorScheme scheme) {
     }
     if (m_panel) {
         DimeWindow(m_panel);
-        m_panel->RestyleShipCentreButtons();
+        m_panel->RestyleModeButtons();
     }
     RefreshCanvases();
 }
@@ -505,6 +505,9 @@ bool navtools_pi::RenderGLOverlayMultiCanvas(wxGLContext* context, PlugIn_ViewPo
 }
 
 bool navtools_pi::MouseEventHook(wxMouseEvent& event) {
+    // Desktop: os botões Snap, Lock e Adjust mostram Shift, Ctrl e Alt presos.
+    // Um soltar perdido fora da carta se corrige no próximo evento do mouse.
+    TrackHeldModifiers(event.ShiftDown(), event.ControlDown(), event.AltDown());
     // O RightDown abre o menu da carta. A coordenada fica registrada mesmo com
     // o diálogo fechado, com Travar na carta ou com Ctrl, e o evento não é
     // consumido: o retorno continua false para o OpenCPN mostrar o popup.
@@ -1072,7 +1075,7 @@ void navtools_pi::ShowPanel(bool show, bool center_on_chart) {
     if (m_tool_id >= 0) {
         SetToolbarItemState(m_tool_id, show);
     }
-    m_panel->RestyleShipCentreButtons();
+    m_panel->RestyleModeButtons();
     SaveConfig();
     RefreshCanvases();
 }
@@ -1523,6 +1526,16 @@ bool navtools_pi::HandleAreaPointer(wxMouseEvent& event) {
 }
 
 bool navtools_pi::KeyboardEventHook(wxKeyEvent& event) {
+    // Antes da seleção de área: as teclas sempre chegam aos botões de modo, e o
+    // retorno continua false, a carta recebe a tecla como antes.
+    if (!m_shutting_down) {
+        const bool down = event.GetEventType() != wxEVT_KEY_UP;
+        const int key = event.GetKeyCode();
+        const bool shift = key == WXK_SHIFT ? down : event.ShiftDown();
+        const bool ctrl = key == WXK_CONTROL ? down : event.ControlDown();
+        const bool alt = key == WXK_ALT ? down : event.AltDown();
+        TrackHeldModifiers(shift, ctrl, alt);
+    }
     if (m_shutting_down || m_area.phase == navtools::AreaPhase::Idle) {
         return false;
     }
@@ -1629,4 +1642,36 @@ int navtools_pi::InstallToolbarTool() {
         tool_id = InsertPlugInTool(tip, bitmap, bitmap, wxITEM_CHECK, tip, help, nullptr, -1, 0, this);
     }
     return tool_id;
+}
+
+void navtools_pi::TrackHeldModifiers(bool shift, bool ctrl, bool alt) {
+    if (kTouchInput || !m_panel) {
+        return;
+    }
+    m_panel->SetHeldModifiers(shift, ctrl, alt);
+}
+
+// Os ícones de modo vêm do tarball: <dados do plugin>/data/icons/<name>.svg.
+wxBitmap navtools_pi::ModeIconBitmap(const char* name, int side) {
+    if (!name || side < 1) {
+        return wxBitmap();
+    }
+    const wxString root = GetPluginDataDir("navtools_pi");
+    if (root.empty()) {
+        return wxBitmap();
+    }
+    wxFileName path(root, wxString::FromUTF8(name) + ".svg");
+    path.AppendDir("data");
+    path.AppendDir("icons");
+    if (!path.FileExists()) {
+        static int missing_logged = 0;
+        if (missing_logged < 10) {
+            ++missing_logged;
+            wxLogMessage("navtools: mode icon missing: %s", path.GetFullPath());
+        }
+        return wxBitmap();
+    }
+    const wxBitmap bitmap = GetBitmapFromSVGFile(path.GetFullPath(), static_cast<unsigned int>(side),
+                                                 static_cast<unsigned int>(side));
+    return bitmap.IsOk() ? bitmap : wxBitmap();
 }

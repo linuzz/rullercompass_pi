@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 // Posição do ícone e do texto dentro dos botões CENT e OFF CENT.
 // A origem é o canto superior esquerdo do botão. No tamanho mínimo
 // (ícone preferido + texto + margem dos dois lados) o bloco fica
@@ -77,4 +79,33 @@ inline ModeButtonLayout LayoutModeButton(int button_w,
     layout.text_x = group_x + (group_w - text_w) / 2;
     layout.text_y = group_y + icon + gap;
     return layout;
+}
+
+// Cobertura (0 a 255) do pixel (x, y) num quadrado de lado `side` com cantos
+// de raio `radius`: 0 fora da curva, 255 dentro, borda suavizada. Corta os
+// cantos do ícone de modo para seguirem a moldura arredondada.
+inline int RoundedSquareAlpha(int x, int y, int side, double radius) {
+    if (side < 1 || x < 0 || y < 0 || x >= side || y >= side) {
+        return 0;
+    }
+    const double half = side / 2.0;
+    if (!(radius > 0.0)) {
+        return 255;
+    }
+    if (radius > half) {
+        radius = half;
+    }
+    const double px = x + 0.5;
+    const double py = y + 0.5;
+    const double cx = px < radius ? radius : (px > side - radius ? side - radius : px);
+    const double cy = py < radius ? radius : (py > side - radius ? side - radius : py);
+    const double dist = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+    double cover = radius - dist + 0.5;
+    if (cover <= 0.0) {
+        return 0;
+    }
+    if (cover >= 1.0) {
+        return 255;
+    }
+    return static_cast<int>(std::lround(cover * 255.0));
 }
