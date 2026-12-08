@@ -414,6 +414,7 @@ public:
         Bind(wxEVT_KEY_DOWN, &ModeIconButton::OnKeyDown, this);
         Bind(wxEVT_SET_FOCUS, &ModeIconButton::OnFocus, this);
         Bind(wxEVT_KILL_FOCUS, &ModeIconButton::OnFocus, this);
+        Bind(wxEVT_MOUSE_CAPTURE_LOST, &ModeIconButton::OnCaptureLost, this);
     }
 
     bool GetValue() const { return m_stored; }
@@ -603,7 +604,10 @@ private:
     void OnKeyDown(wxKeyEvent& event) {
         const int key = event.GetKeyCode();
         if (key == WXK_SPACE || key == WXK_RETURN || key == WXK_NUMPAD_ENTER) {
-            FireToggle();
+            // Tecla presa não fica trocando o modo.
+            if (!event.IsAutoRepeat()) {
+                FireToggle();
+            }
             return;
         }
         event.Skip();
@@ -612,6 +616,11 @@ private:
     void OnFocus(wxFocusEvent& event) {
         Refresh();
         event.Skip();
+    }
+
+    void OnCaptureLost(wxMouseCaptureLostEvent&) {
+        m_armed = false;
+        Refresh();
     }
 
     navtools::PanelMode m_mode;
@@ -1324,6 +1333,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     }
     Bind(wxEVT_CLOSE_WINDOW, &NavToolsPanel::OnClose, this);
     Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+        // Foco no painel: as teclas não passam pelo KeyboardEventHook da carta.
+        SetHeldModifiers(event.ShiftDown(), event.ControlDown(), event.AltDown());
         if (m_pencil_armed && event.GetKeyCode() == WXK_ESCAPE && !event.HasModifiers()) {
             if (m_host) {
                 m_host->OnCancelPencilSelect();
