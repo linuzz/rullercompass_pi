@@ -131,6 +131,18 @@ def main() -> int:
     require("CENT" in long_pt and "OFF CENT" in long_pt, "descrição longa sem as siglas")
     require("Centralizar ERBL aqui" in long_pt, "descrição longa sem o item de menu em português")
     require("(EBL)" in long_pt and "(VRM)" in long_pt, "descrição longa sem as siglas da régua e do compasso")
+    # Legendas dos botões de modo (1.0.19): no máximo 10 caracteres nos dois idiomas.
+    subtitles = {
+        "Snap": "Grudado", "Free": "Solto", "Locked": "Travado", "Unlocked": "Destravado",
+        "Together": "Juntos", "Separate": "Separados", "Adjust": "Ajustar", "Move": "Mover",
+        "CENT": "CENT", "OFF CENT": "OFF CENT",
+    }
+    for msgid, expected in subtitles.items():
+        require(msgid in unique, f"legenda {msgid!r} fora do código")
+        require(len(msgid) <= 10, f"legenda {msgid!r} passa de 10 caracteres")
+        require(len(translated(msgid)) <= 10, f"legenda pt_BR {translated(msgid)!r} passa de 10 caracteres")
+        require(translated(msgid) == expected, f"legenda pt_BR de {msgid!r}: {translated(msgid)!r}")
+
     for token in ("(EBL)", "(VRM)", "ERBL"):
         for msgid, msgstr in catalog.items():
             require(msgid.count(token) == msgstr.count(token), f"a sigla {token} foi traduzida em {msgid[:80]!r}")
