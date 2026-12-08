@@ -68,7 +68,7 @@ def check_dialog_and_toolbar() -> None:
 def main() -> int:
     template = (ROOT / "cmake" / "metadata.xml.in").read_text(encoding="utf-8")
     rendered = (
-        template.replace("@PROJECT_VERSION@", "1.0.12")
+        template.replace("@NAVTOOLS_PKG_VERSION@", "1.0.12")
         .replace("@NAVTOOLS_TARGET@", "msvc-wx32")
         .replace("@NAVTOOLS_TARGET_VERSION@", "10")
         .replace("@NAVTOOLS_TARGET_ARCH@", "x86")

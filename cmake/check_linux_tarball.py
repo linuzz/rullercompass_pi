@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import struct
 import subprocess
@@ -14,9 +15,11 @@ from pathlib import Path
 
 NAME_RE = re.compile(
     r"^navtools_pi-(?P<version>\d+\.\d+\.\d+)"
+    r"(?:\.pr(?P<pr>\d+)\.(?P<run>\d+)|\.b\d+)?"
     r"_(?P<target>.+)-(?P<target_version>\d+(?:\.\d+)?)-(?P<arch>[A-Za-z0-9_]+)\.tar\.gz$"
 )
-RELEASE_URL = "https://github.com/linuzz/rullercompass_pi/releases/download/latest/"
+# Release that holds the tarball; CI passes .../download/pr-<N> for a pull request.
+DEFAULT_BASE_URL = "https://github.com/linuzz/rullercompass_pi/releases/download/latest"
 EM_X86_64 = 62
 EM_AARCH64 = 183
 ET_DYN = 3
@@ -86,13 +89,15 @@ def defined_symbols(data: bytes) -> set[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(
-            "uso: check_linux_tarball.py navtools_pi-<versão>_<alvo>-<versão-do-alvo>-<arch>.tar.gz",
-            file=sys.stderr,
-        )
-        return 2
-    archive_path = Path(argv[1])
+    parser = argparse.ArgumentParser(
+        prog="check_linux_tarball.py",
+        usage="%(prog)s [--base-url URL] [--version V] navtools_pi-<versão>_<alvo>-<versão-do-alvo>-<arch>.tar.gz",
+    )
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="release esperada no tarball-url")
+    parser.add_argument("--version", help="versão esperada (padrão: a do nome do arquivo)")
+    parser.add_argument("tarball")
+    args = parser.parse_args(argv[1:])
+    archive_path = Path(args.tarball)
     match = NAME_RE.match(archive_path.name)
     if match is None:
         fail(
@@ -100,6 +105,10 @@ def main(argv: list[str]) -> int:
             "navtools_pi-<versão>_<alvo>-<versão-do-alvo>-<arch>.tar.gz"
         )
     version = match.group("version")
+    if match.group("pr"):
+        version += f"+pr{match.group('pr')}.{match.group('run')}"
+    if args.version:
+        version = args.version
     target = match.group("target")
     target_version = match.group("target_version")
     arch = match.group("arch")
@@ -205,7 +214,7 @@ def main(argv: list[str]) -> int:
         fail(f"metadata.xml: <target-arch> {text_of(root, 'target-arch')!r} não é {arch}")
     if text_of(root, "api-version") != "1.18":
         fail("metadata.xml: <api-version> não é 1.18")
-    expected_url = RELEASE_URL + archive_path.name
+    expected_url = args.base_url.rstrip("/") + "/" + archive_path.name
     if text_of(root, "tarball-url") != expected_url:
         fail("tarball-url não aponta para " + expected_url)
     if "Régua paralela e compasso náutico sobre a carta" not in text_of(root, "summary"):

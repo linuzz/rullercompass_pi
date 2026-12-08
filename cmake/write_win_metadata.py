@@ -15,8 +15,12 @@ from __future__ import annotations
 import pathlib
 import sys
 
+# Release that holds the tarball. CI passes .../download/pr-<N> for a pull
+# request build; the default is the `latest` release of main.
+DEFAULT_BASE_URL = "https://github.com/linuzz/rullercompass_pi/releases/download/latest"
 
-def to_windows_1252(utf8_text: str) -> bytes:
+
+def to_windows_1252(utf8_text: str, base_url: str = DEFAULT_BASE_URL) -> bytes:
     if 'encoding="UTF-8"' not in utf8_text:
         raise SystemExit("metadata UTF-8 de origem sem encoding=\"UTF-8\"")
     text = utf8_text.replace('encoding="UTF-8"', 'encoding="windows-1252"', 1)
@@ -30,7 +34,7 @@ def to_windows_1252(utf8_text: str) -> bytes:
         b"<target>msvc-wx32</target>",
         b"<target-version>10</target-version>",
         b"<target-arch>x86</target-arch>",
-        b"<tarball-url>https://github.com/linuzz/rullercompass_pi/releases/download/latest/navtools_pi-",
+        b"<tarball-url>" + base_url.rstrip("/").encode("ascii") + b"/navtools_pi-",
         b"_msvc-wx32-10-x86.tar.gz</tarball-url>",
         "Régua".encode("cp1252"),
         "náutico".encode("cp1252"),
@@ -43,12 +47,13 @@ def to_windows_1252(utf8_text: str) -> bytes:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
-        print("uso: write_win_metadata.py metadata.utf8.xml metadata.xml", file=sys.stderr)
+    if len(argv) not in (3, 4):
+        print("uso: write_win_metadata.py metadata.utf8.xml metadata.xml [base-url]", file=sys.stderr)
         return 2
     source = pathlib.Path(argv[1])
     destination = pathlib.Path(argv[2])
-    destination.write_bytes(to_windows_1252(source.read_text(encoding="utf-8")))
+    base_url = argv[3] if len(argv) == 4 else DEFAULT_BASE_URL
+    destination.write_bytes(to_windows_1252(source.read_text(encoding="utf-8"), base_url))
     return 0
 
 
