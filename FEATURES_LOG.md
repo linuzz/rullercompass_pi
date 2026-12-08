@@ -14,7 +14,7 @@ Corrigir um defeito que impede uma funcionalidade listada de funcionar como este
 
 ## Como ler
 
-Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL, do empacotamento Linux do Plugin Manager e do suporte Android. O estado de cada item é **em vigor** ou **substituído**.
+Cada seção abaixo é um pedido expresso do Linus, conferido no `git log` e nos pull requests das versões 1.0.0 a 1.0.7 (PRs #1 a #8, #10 e #11) e nos pedidos da 1.0.8, da 1.0.9, da 1.0.10, da 1.0.11, das marcações gravadas do ERBL, do empacotamento Linux do Plugin Manager, do suporte Android e do catálogo de plugins próprio. O estado de cada item é **em vigor** ou **substituído**.
 
 O índice lista só o que continua em vigor. O texto completo de cada pedido está na seção correspondente.
 
@@ -23,7 +23,8 @@ O índice lista só o que continua em vigor. O texto completo de cada pedido est
 - Plugin OpenCPN `navtools_pi`: uma régua paralela e um compasso náutico sobre a carta. Ver [1.0.0](#v100-plugin).
 - Build Windows Win32 para o OpenCPN 5.12 oficial, com o metadata que o Plugin Manager instala e o português da lista de plugins legível. Ver [1.0.1](#v101-win32). Substitui o alvo Windows x64 da publicação inicial.
 - Rótulos desenhados na carta na orientação certa, no OpenGL e no DC. Ver [1.0.2](#v102-rotulos).
-- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows, os tarballs Ubuntu e Flatpak e, desde o suporte Android, o tarball `android-arm64`. Ver [1.0.0, release](#v100-release), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
+- Publicação da release contínua `latest` e das tags `v*`, com os binários Windows, os tarballs Ubuntu e Flatpak e, desde o suporte Android, o tarball `android-arm64`. Ver [1.0.0, release](#v100-release), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2). Só a `main` e as tags `v*` publicam; um disparo manual em outro branch não troca a `latest`. Ver [catálogo de plugins](#catalogo).
+- Catálogo de plugins próprio numa URL fixa (`https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`), com o build da `main` e os builds dos PRs abertos, nos quatro alvos, para instalar e atualizar pelo Plugin Manager sem importar arquivo, inclusive no Android. Cada build tem nome de tarball único. Ver [catálogo de plugins](#catalogo).
 - Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows, os tarballs Linux e o tarball Android. Ver [PR #5](#pr5-latest), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
 - Checkbox para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar).
 - Snap com `Shift` ou checkbox: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
@@ -74,7 +75,7 @@ O arraste descrito na 1.0.0 (mover pela linha, pela cruz ou pela circunferência
 
 ### 1.0.0 — release contínua `latest` e tags `v*` (PR #2)
 
-**Estado:** em vigor. O título e os binários deixaram de ser x64 na 1.0.1. A limpeza dos assets da `latest` entrou no [PR #5](#pr5-latest). A versão do plugin neste pedido ainda era `1.0.0`.
+**Estado:** em vigor. O título e os binários deixaram de ser x64 na 1.0.1. A limpeza dos assets da `latest` entrou no [PR #5](#pr5-latest). A versão do plugin neste pedido ainda era `1.0.0`. Duas frases foram **substituídas** pelo [catálogo de plugins](#catalogo): em `pull_request` passa a existir a pré-release `pr-<N>` (a `latest` continua sem mudar), e o `workflow_dispatch` só publica a `latest` quando roda na `main`.
 
 **Pedido:** o workflow publica automaticamente `navtools_pi.dll` e o `.tar.gz` instalável no OpenCPN nas GitHub Releases.
 
@@ -90,7 +91,7 @@ O arraste descrito na 1.0.0 (mover pela linha, pela cruz ou pela circunferência
 
 ### 1.0.1 — build Win32 para o OpenCPN 5.12 (PR #3)
 
-**Estado:** em vigor. Substitui o alvo Windows x64 da 1.0.0.
+**Estado:** em vigor. Substitui o alvo Windows x64 da 1.0.0. O nome do tarball e a `<tarball-url>` foram ampliados pelo [catálogo de plugins](#catalogo): cada build ganha um sufixo no nome (`.b<run>` na `main`, `.pr<N>.<run>` num PR; nenhum em tag `v*`), e um build de PR aponta para a pré-release `pr-<N>` com a versão `<X.Y.Z>+pr<N>.<run>`. O Windows-1252 e o resto desta seção não mudam.
 
 **Pedido:** o OpenCPN 5.12.4-0 oficial no Windows é um processo de 32 bits (`C:\Program Files (x86)\OpenCPN\`, `wxmsw32u_core_vc14x.dll` sem sufixo `_x64`). A DLL x64 falhava com o erro 193 (`is not a valid Win32 application`). O plugin tem de instalar e carregar nesse OpenCPN, e o português da lista de plugins não pode aparecer quebrado (`RÃ©gua paralela e compasso nÃ¡utico sobre a carta`).
 
@@ -498,6 +499,22 @@ Gerenciador e persistência, como na seção anterior:
 - **Arrastar na carta, 1.0.16** (relato do Linus, 2026-12-07: "dragging the line and circle works for a moment, then everything including the chart moves together"): no Android o OpenCPN arrasta e dá zoom na carta por eventos de gesto do seu `wxQt` (`wxEVT_QT_PANGESTURE` e `wxEVT_QT_PINCHGESTURE`), que não passam pelo `MouseEventHook`. Enquanto o plugin arrasta a régua, o compasso, a cruz ou a seleção, esses eventos são descartados; fora disso a carta arrasta e dá zoom como antes. O log registra cada bloqueio (`navtools gesture`).
 - **Toque, 1.0.17** (teste e log do Linus no SM-S938B, 2026-12-07: "At first the checkbox worked. But then I had to click the ERBL icon to disable and enable it again and it would be altered. The same with the scrolling."): no Android o painel não se redesenhava depois de uma mudança até ser escondido e mostrado de novo. Depois de cada clique que vale e de cada rolagem, o painel se redesenha pelo wx e pelo Qt e anda 1 pixel e volta, o que faz o Android recompor a janela. Um toque ao lado do quadrado da caixa de marcar, ou que escorrega antes de soltar, chegava à caixa sem marcá-la: se o press e o release foram na mesma caixa e o clique não veio, o painel marca a caixa. A janela das repetições cai de 0,45 s para 0,35 s, porque dois toques de propósito no mesmo botão a 0,42 s um do outro contavam como um. O log registra cada redesenho e cada caixa marcada pelo painel.
 - **Toque, 1.0.18** (gravação da tela e relato do Linus no SM-S938B, 2026-12-07: depois de **Center ERBL here** ou **Save marking** e de tocar na carta, o botão continuava em "Tap the chart" ou "Cancel selection" e precisava de dois toques; **Show markings** muito apertado; o ✓ do teclado em True bearing não fechava o teclado): o painel também se redesenha quando a mudança vem da carta (botões que voltam ao normal, marcação e raio depois de um arrasto, caixas marcadas pelo plugin, lista de marcações depois de salvar, renomear ou apagar, teclado que abre ou fecha); mudanças seguidas, como num arrasto, redesenham no máximo a cada 0,15 s. No Android as marcações salvas ficam na mesma rolagem do painel, abaixo dos controles, com o texto na largura do painel e os botões **Center chart**, **Edit** e **Delete** em tamanho de dedo; ao mostrar, o painel rola até elas. Os botões cujo rótulo muda têm a largura do rótulo mais longo ("Cancel selection" não sai mais cortado). O ✓ em True bearing aplica o valor e fecha o teclado; em Radius continua passando para True bearing. Um clique só vale se o toque chegou ao próprio controle antes (a rajada traz cliques sem toque). O `opencpn.log` nomeia cada controle, registra rolagem, marcação e raio a cada redesenho, teclado, abrir e fechar do painel e marcações, e o começo e o fim de cada arrasto na carta com o total de gestos de pan bloqueados, até 2000 linhas.
+
+<a id="catalogo"></a>
+
+### Catálogo de plugins próprio (PR #24)
+
+**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.12`, nem o código C++. Altera, com autorização expressa do Linus no planejamento (2026-12-07, "Approve all"), a [1.0.0, release](#v100-release) e a [1.0.1](#v101-win32), como indicado nelas. A limpeza da `latest` do [PR #5](#pr5-latest) não muda.
+
+**Pedido:** "Can I make my own catalog and point to my GitHub plugin repo?", e depois "I want to test PRs also" e "the catalog should be the same catalog, so I dont have to connect my phone through USB to update files". No Android o **Importar plugin** só enxerga a pasta do próprio app, então o tarball em Downloads não serve.
+
+- Um único catálogo `ocpn-plugins.xml`, UTF-8, na release `catalog`: `https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`. No OpenCPN: **Opções → Plugins → Atualizar catálogo → Avançado → Personalizado**, colar a URL, **Atualizar**, **Instalar**. Desktop e Android.
+- Uma entrada `<plugin version="1">` por alvo (Win32, Ubuntu, Flatpak, Android arm64), copiada do `metadata.xml` do próprio tarball, com `<target-checksum>sha256:…</target-checksum>`. O metadata Win32 em Windows-1252 é convertido para UTF-8 no catálogo.
+- O catálogo lista o build da `main` e os builds de cada PR aberto deste repositório. Um build de PR tem a versão `<X.Y.Z>+pr<N>.<run>` e os tarballs na pré-release `pr-<N>`. Fechar ou fazer merge do PR apaga `pr-<N>` e tira as entradas do catálogo. PR de fork não publica.
+- Cada build tem nome de tarball único, porque o OpenCPN guarda tarballs em cache pelo nome: `navtools_pi-<X.Y.Z>.b<run>_…` na `main`, `navtools_pi-<X.Y.Z>.pr<N>.<run>_…` num PR. Tags `v*` mantêm o nome sem sufixo. Não há `+` em nome de arquivo.
+- O catálogo é refeito do zero a cada execução (`ci/make_catalog.py`), com os tarballs da `latest` e das `pr-<N>` de PRs abertos. Um escritor por vez (grupo de concorrência `catalog`); se o GitHub cancelar uma execução pendente, a seguinte inclui tudo. Se um build falha, o catálogo anterior fica.
+- Só a `main` (e as tags `v*`) publicam na `latest`. Um disparo manual em outro branch compila mas não troca a `latest`.
+- Enquanto o catálogo personalizado está ativo, os plugins oficiais somem da lista até **Usar padrão**. Escolher entre a `main` e um PR é pelo seletor de versão do Plugin Manager; um PR com a mesma versão da `main` aparece como **Reinstalar**.
 
 <a id="este-log"></a>
 

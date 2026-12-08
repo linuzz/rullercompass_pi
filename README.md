@@ -25,12 +25,14 @@ Manager importa:
 
 - **Latest Windows Win32 build** (tag `latest`): os binários mais recentes
   da `main`, Windows, Linux e Android. Cada push na `main`, e cada disparo manual do
-  workflow, substitui esses arquivos pela compilação nova.
+  workflow na `main`, substitui esses arquivos pela compilação nova. O nome
+  do tarball leva o número do build (`navtools_pi-1.0.12.b41_…`).
 - Tags `v*` (por exemplo `v1.0.11`): a release com o nome da tag, com os
   binários daquela versão.
-
-Nos pull requests o workflow só guarda o artefato do Actions. A release
-não muda.
+- `pr-<N>` (pré-release): os tarballs do pull request `N` deste repositório,
+  para teste. Some quando o PR fecha. A `latest` não muda em pull request.
+- `catalog`: o catálogo de plugins `ocpn-plugins.xml`. Ver
+  [Instalar pelo catálogo de plugins](#instalar-pelo-catálogo-de-plugins).
 
 ## O que aparece na carta
 
@@ -268,8 +270,11 @@ DLL e o tarball, e publica os dois como artefato do Actions. Em push na
 [Releases](https://github.com/linuzz/rullercompass_pi/releases), junto com
 os tarballs Ubuntu, Flatpak e Android: a tag `v*` vira uma release com esse nome, e
 a `main` (ou o disparo manual) atualiza a release contínua **Latest Windows
-Win32 build** (tag `latest`), sobrescrevendo os assets. Em pull request a
-release não é alterada. O mesmo workflow compila o `.so`, os testes e o
+Win32 build** (tag `latest`), sobrescrevendo os assets. Um disparo manual
+fora da `main` não publica. Em pull request a `latest` não é alterada: os
+tarballs do PR vão para a pré-release `pr-<N>`, e o job **Catálogo de
+plugins** refaz o `ocpn-plugins.xml` (`ci/make_catalog.py`) com a `main` e os
+PRs abertos. O mesmo workflow compila o `.so`, os testes e o
 tarball Ubuntu no 24.04, o tarball Flatpak dentro do OpenCPN do Flathub, e
 o tarball Android arm64 com o NDK.
 
@@ -358,6 +363,49 @@ No painel, **Centralizar ERBL aqui** arma o próximo toque na carta: a
 régua (EBL) e o compasso (VRM) vão para esse ponto, como o menu de
 contexto no desktop. Em tela estreita, **Mostrar marcações** empilha a
 lista abaixo quando ela não cabe ao lado.
+
+## Instalar pelo catálogo de plugins
+
+Um catálogo próprio lista o build da `main` e os builds dos pull requests
+abertos, nos quatro alvos (Windows Win32, Ubuntu, Flatpak, Android arm64).
+O Plugin Manager instala e atualiza por ele, sem baixar nem importar
+arquivo. No Android é o caminho mais simples: o **Importar plugin** não
+enxerga a pasta Downloads.
+
+A URL é fixa:
+
+```
+https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml
+```
+
+Uma vez em cada aparelho:
+
+1. **Opções → Plugins → Atualizar catálogo de plugins → Avançado**.
+2. Em **Personalizado**, cole a URL e toque em **Atualizar**.
+3. Escolha **NavTools** e **Instalar**.
+
+Depois, **Atualizar catálogo de plugins** traz o que for novo.
+
+- **Build de um PR:** a versão é `<X.Y.Z>+pr<N>.<run>`, por exemplo
+  `1.0.13+pr22.5`. Em **NavTools**, **Atualizar** (ou **Reinstalar**, quando o
+  PR tem a mesma versão da `main`) abre o seletor de versão; escolha a do PR.
+- **Voltar para a `main`:** o mesmo seletor, pelo **Reinstalar**,
+  escolhendo a versão sem `+pr`. Isso só funciona enquanto o PR e a `main`
+  têm a mesma versão `X.Y.Z`.
+- **Sem rebaixar:** o Plugin Manager não oferece uma versão mais antiga que
+  a instalada. Se o aparelho tem uma versão maior que todas as do catálogo
+  (por exemplo um build de teste importado à mão), a linha do NavTools só
+  mostra **Desinstalar**. Nesse caso, espere um build mais novo no catálogo e
+  use **Atualizar**. No Android, **Desinstalar** fechou o OpenCPN no teste
+  com a 1.0.17 e o plugin continuou instalado.
+- Quando o PR fecha, com ou sem merge, as entradas dele saem do catálogo.
+- PR de fork não entra no catálogo (o GitHub não dá permissão de escrita a
+  ele).
+- Enquanto o catálogo personalizado está ativo, os plugins oficiais somem
+  da lista. Para voltar a eles: **Avançado → Usar padrão** e **Atualizar**.
+- Sem internet, a atualização do catálogo falha com erro de download e a
+  lista anterior continua. O plugin já instalado não muda.
+- Quem instalou da `latest` antes do catálogo não precisa reinstalar.
 
 ## Limitações
 

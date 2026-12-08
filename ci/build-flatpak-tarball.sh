@@ -86,6 +86,9 @@ modules:
         NAVTOOLS_TARGET: ${TARGET}
         NAVTOOLS_TARGET_VERSION: "${RUNTIME_VERSION}"
         NAVTOOLS_TARGET_ARCH: ${ARCH}
+        NAVTOOLS_VERSION_SUFFIX: "${NAVTOOLS_VERSION_SUFFIX:-}"
+        NAVTOOLS_FILE_SUFFIX: "${NAVTOOLS_FILE_SUFFIX:-}"
+        NAVTOOLS_TARBALL_BASE_URL: "${NAVTOOLS_TARBALL_BASE_URL:-}"
     build-commands:
       - bash ci/flatpak-build-inside.sh
     sources:

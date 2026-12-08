@@ -3,19 +3,36 @@
 
 from __future__ import annotations
 
+import argparse
+import re
 import sys
 import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from write_win_metadata import to_windows_1252  # noqa: E402
+from write_win_metadata import DEFAULT_BASE_URL, to_windows_1252  # noqa: E402
+
+# navtools_pi-<X.Y.Z>[.pr<N>.<run> | .b<run>]_msvc-wx32-10-x86.tar.gz
+NAME_RE = re.compile(r"^navtools_pi-(\d+\.\d+\.\d+)(?:\.pr(\d+)\.(\d+)|\.b\d+)?_msvc-wx32-10-x86\.tar\.gz$")
+
+
+def expected_version(name: str) -> str:
+    match = NAME_RE.match(name)
+    if match is None:
+        raise SystemExit("nome fora do padrão: navtools_pi-<versão>[.pr<N>.<run>|.b<run>]_msvc-wx32-10-x86.tar.gz")
+    if match.group(2):
+        return f"{match.group(1)}+pr{match.group(2)}.{match.group(3)}"
+    return match.group(1)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("uso: check_win_tarball.py navtools_pi-*.tar.gz", file=sys.stderr)
-        return 2
-    archive_path = Path(argv[1])
+    parser = argparse.ArgumentParser(prog="check_win_tarball.py")
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="release esperada no tarball-url")
+    parser.add_argument("--version", help="versão esperada (padrão: a do nome do arquivo)")
+    parser.add_argument("tarball")
+    args = parser.parse_args(argv[1:])
+    archive_path = Path(args.tarball)
+    version = args.version or expected_version(archive_path.name)
     with tarfile.open(archive_path, "r:gz") as archive:
         names = [name.replace("\\", "/") for name in archive.getnames()]
         metadata_names = [name for name in names if name.endswith("/metadata.xml")]
@@ -67,10 +84,13 @@ def main(argv: list[str]) -> int:
         payload = extracted.read()
     # The packaged file is Windows-1252. Re-encoding the same text must match.
     text = payload.decode("cp1252")
-    if to_windows_1252(text.replace('encoding="windows-1252"', 'encoding="UTF-8"', 1)) != payload:
+    if to_windows_1252(text.replace('encoding="windows-1252"', 'encoding="UTF-8"', 1), args.base_url) != payload:
         raise SystemExit("metadata.xml do tarball não é Windows-1252 estável")
-    if archive_path.name.encode("ascii") not in payload:
-        raise SystemExit("tarball-url não aponta para o nome deste arquivo")
+    expected_url = args.base_url.rstrip("/") + "/" + archive_path.name
+    if f"<tarball-url>{expected_url}</tarball-url>" not in text:
+        raise SystemExit("tarball-url não aponta para " + expected_url)
+    if f"<version>{version}</version>" not in text:
+        raise SystemExit(f"metadata.xml: <version> não é {version}")
     print("tarball ok:", archive_path.name)
     for name in sorted(expected):
         print(" ", name)
