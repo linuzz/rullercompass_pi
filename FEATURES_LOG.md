@@ -488,13 +488,13 @@ Gerenciador e persistência, como na seção anterior:
 
 **Pedido:** "Can I make my own catalog and point to my GitHub plugin repo?", e depois "I want to test PRs also" e "the catalog should be the same catalog, so I dont have to connect my phone through USB to update files". No Android o **Importar plugin** só enxerga a pasta do próprio app, então o tarball em Downloads não serve.
 
-- Um único catálogo `ocpn-plugins.xml`, UTF-8, na release `catalog`: `https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`. No OpenCPN: **Opções → Plugins → Atualizar catálogo → Avançado → Personalizado**, colar a URL, **Atualizar**, **Instalar**. Desktop e Android.
+- Um único catálogo `ocpn-plugins.xml`, UTF-8, na release `catalog`: `https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`. No OpenCPN: **Opções → Plugins → Configurações…** → **custom**, colar a URL, **Concluído**, **Atualizar catálogo de plugins: custom**, **Instalar**. Desktop e Android; no Windows, **Configurações…** pede `CatalogExpert=1` em `[PlugIns]` do `opencpn.ini`.
 - Uma entrada `<plugin version="1">` por alvo (Win32, Ubuntu, Flatpak, Android arm64), copiada do `metadata.xml` do próprio tarball, com `<target-checksum>sha256:…</target-checksum>`. O metadata Win32 em Windows-1252 é convertido para UTF-8 no catálogo.
 - O catálogo lista o build da `main` e os builds de cada PR aberto deste repositório. Um build de PR tem a versão `<X.Y.Z>+pr<N>.<run>` e os tarballs na pré-release `pr-<N>`. Fechar ou fazer merge do PR apaga `pr-<N>` e tira as entradas do catálogo. PR de fork não publica.
 - Cada build tem nome de tarball único, porque o OpenCPN guarda tarballs em cache pelo nome: `navtools_pi-<X.Y.Z>.b<run>_…` na `main`, `navtools_pi-<X.Y.Z>.pr<N>.<run>_…` num PR. Tags `v*` mantêm o nome sem sufixo. Não há `+` em nome de arquivo.
 - O catálogo é refeito do zero a cada execução (`ci/make_catalog.py`), com os tarballs da `latest` e das `pr-<N>` de PRs abertos. Um escritor por vez (grupo de concorrência `catalog`); se o GitHub cancelar uma execução pendente, a seguinte inclui tudo. Se um build falha, o catálogo anterior fica.
 - Só a `main` (e as tags `v*`) publicam na `latest`. Um disparo manual em outro branch compila mas não troca a `latest`.
-- Enquanto o catálogo personalizado está ativo, os plugins oficiais somem da lista até **Usar padrão**. Escolher entre a `main` e um PR é pelo seletor de versão do Plugin Manager; um PR com a mesma versão da `main` aparece como **Reinstalar**.
+- Enquanto o catálogo personalizado está ativo, os plugins oficiais somem da lista até voltar ao catálogo **master**. Escolher entre a `main` e um PR é pelo seletor de versão do Plugin Manager; um PR com a mesma versão da `main` aparece como **Reinstalar**.
 
 <a id="este-log"></a>
 
