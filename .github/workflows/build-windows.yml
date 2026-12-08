@@ -224,11 +224,12 @@ jobs:
   # Os builds sobem artefato também em pull request. A release só
   # muda fora de pull request, quando a DLL Win32, os dois tarballs Linux
   # e o tarball Android já existem. A limpeza da tag `latest` continua
-  # antes do upload.
+  # antes do upload. Só o main (e as tags v*) publicam: uma execução manual
+  # em outro branch não troca a `latest`.
   release:
     name: Publicar release
     needs: [windows-win32, linux, linux-flatpak, android-arm64]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
