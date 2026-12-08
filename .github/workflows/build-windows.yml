@@ -79,6 +79,7 @@ jobs:
           python tests\test_metadata_encoding.py
           python tests\test_i18n.py
           python tests\test_menu_parent.py
+          python tests\test_make_catalog.py
 
       - name: Plugin e tarball
         shell: cmd
@@ -127,6 +128,7 @@ jobs:
           python3 tests/test_metadata_encoding.py
           python3 tests/test_i18n.py
           python3 tests/test_menu_parent.py
+          python3 tests/test_make_catalog.py
           python3 cmake/check_linux_tarball.py build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
 
       - name: Conferir create_pi
