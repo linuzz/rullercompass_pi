@@ -24,6 +24,13 @@ EM_X86_64 = 62
 EM_AARCH64 = 183
 ET_DYN = 3
 
+# Os 10 ícones de modo do painel (lista REQUIRED de tests/test_mode_icons.py
+# sem _template), em data/icons/.
+MODE_ICONS = (
+    "snap_on", "snap_off", "lock_on", "lock_off", "together_on", "together_off",
+    "adjust_on", "adjust_off", "cent_on", "cent_off",
+)
+
 
 def fail(message: str) -> None:
     raise SystemExit(message)
@@ -136,6 +143,8 @@ def main(argv: list[str]) -> int:
             f"{top}/share/locale/pt_BR/LC_MESSAGES/opencpn-navtools_pi.mo",
             f"{top}/share/locale/pt/LC_MESSAGES/opencpn-navtools_pi.mo",
         }
+        icon_dir = f"{top}/share/opencpn/plugins/navtools_pi/data/icons"
+        expected |= {f"{icon_dir}/{icon}.svg" for icon in MODE_ICONS}
         missing = sorted(expected - set(names))
         if missing:
             fail("tarball sem: " + ", ".join(missing) + "\nconteúdo:\n" + "\n".join(names))
@@ -172,6 +181,15 @@ def main(argv: list[str]) -> int:
             svg = member(archive, f"{top}/share/opencpn/plugins/navtools_pi/data/{svg_name}")
             if b"<svg" not in svg or b"</svg>" not in svg:
                 fail(f"{svg_name} não é um SVG")
+
+        for icon in MODE_ICONS:
+            svg = member(archive, f"{icon_dir}/{icon}.svg")
+            try:
+                root = ET.fromstring(svg)
+            except ET.ParseError as error:
+                fail(f"icons/{icon}.svg não é XML: {error}")
+            if root.tag != "{http://www.w3.org/2000/svg}svg":
+                fail(f"icons/{icon}.svg não é um SVG")
 
         library_bytes = member(archive, library)
         check_elf(library_bytes, expected_machine(target, arch))

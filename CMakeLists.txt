@@ -212,6 +212,16 @@ if(NAVTOOLS_BUILD_PLUGIN)
   add_custom_target(navtools_translations DEPENDS "${NAVTOOLS_MO_PT_BR}" "${NAVTOOLS_MO_PT}")
   add_dependencies(navtools_pi navtools_translations)
 
+  # Os 10 ícones de modo do painel (a lista REQUIRED de tests/test_mode_icons.py
+  # sem _template). O _template.svg e o README.md de data/icons/ ficam fora.
+  set(NAVTOOLS_MODE_ICONS
+      snap_on snap_off lock_on lock_off together_on together_off
+      adjust_on adjust_off cent_on cent_off)
+  set(NAVTOOLS_MODE_ICON_FILES)
+  foreach(navtools_icon IN LISTS NAVTOOLS_MODE_ICONS)
+    list(APPEND NAVTOOLS_MODE_ICON_FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/icons/${navtools_icon}.svg")
+  endforeach()
+
   if(WIN32)
     set(NAVTOOLS_TARGET "msvc-wx32")
     set(NAVTOOLS_TARGET_VERSION "10")
@@ -240,6 +250,9 @@ if(NAVTOOLS_BUILD_PLUGIN)
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data/toolbar_rollover.svg"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/data/toolbar_toggled.svg"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data/toolbar_toggled.svg"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data/icons"
+      COMMAND ${CMAKE_COMMAND} -E copy ${NAVTOOLS_MODE_ICON_FILES}
+              "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/plugins/navtools_pi/data/icons/"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/metadata.xml"
       COMMAND ${CMAKE_COMMAND} -E make_directory
@@ -306,6 +319,8 @@ if(NAVTOOLS_BUILD_PLUGIN)
               "${NAVTOOLS_DATA_DIR}/toolbar_rollover.svg"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/data/toolbar_toggled.svg"
               "${NAVTOOLS_DATA_DIR}/toolbar_toggled.svg"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${NAVTOOLS_DATA_DIR}/icons"
+      COMMAND ${CMAKE_COMMAND} -E copy ${NAVTOOLS_MODE_ICON_FILES} "${NAVTOOLS_DATA_DIR}/icons/"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/metadata.xml"
               "${NAVTOOLS_PKG_DIR}/${NAVTOOLS_PKG_NAME}/metadata.xml"
       COMMAND ${CMAKE_COMMAND} -E copy "${NAVTOOLS_MO_PT_BR}"

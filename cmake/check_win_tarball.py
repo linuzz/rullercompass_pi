@@ -15,6 +15,13 @@ from write_win_metadata import DEFAULT_BASE_URL, to_windows_1252  # noqa: E402
 # navtools_pi-<X.Y.Z>[.pr<N>.<run> | .b<run>]_msvc-wx32-10-x86.tar.gz
 NAME_RE = re.compile(r"^navtools_pi-(\d+\.\d+\.\d+)(?:\.pr(\d+)\.(\d+)|\.b\d+)?_msvc-wx32-10-x86\.tar\.gz$")
 
+# Os 10 ícones de modo do painel (lista REQUIRED de tests/test_mode_icons.py
+# sem _template), em data/icons/.
+MODE_ICONS = (
+    "snap_on", "snap_off", "lock_on", "lock_off", "together_on", "together_off",
+    "adjust_on", "adjust_off", "cent_on", "cent_off",
+)
+
 
 def expected_version(name: str) -> str:
     match = NAME_RE.match(name)
@@ -49,6 +56,7 @@ def main(argv: list[str]) -> int:
             f"{top}/share/locale/pt_BR/LC_MESSAGES/opencpn-navtools_pi.mo",
             f"{top}/share/locale/pt/LC_MESSAGES/opencpn-navtools_pi.mo",
         }
+        expected |= {f"{top}/plugins/navtools_pi/data/icons/{icon}.svg" for icon in MODE_ICONS}
         missing = sorted(expected - set(names))
         if missing:
             raise SystemExit("tarball sem: " + ", ".join(missing) + "\nconteúdo:\n" + "\n".join(names))
