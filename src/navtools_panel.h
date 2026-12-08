@@ -6,6 +6,9 @@
 #include <utility>
 #include <vector>
 
+#include "mode_buttons.h"
+
+#include <wx/bitmap.h>
 #include <wx/frame.h>
 #include <wx/timer.h>
 
@@ -15,7 +18,7 @@ class wxPanel;
 class wxScrolledWindow;
 class wxStaticText;
 class wxBoxSizer;
-class ShipCentreButton;
+class ModeIconButton;
 class DecimalSpin;
 class wxEventFilter;
 
@@ -64,6 +67,13 @@ public:
     virtual void OnCenterErblTouch(bool armed) = 0;
     // Escala de tamanho da tela (1 no desktop; densidade no Android).
     virtual double UiScale() const { return 1.0; }
+    // Ícone de modo de data/icons/<name>.svg em side x side pixels; vazio se
+    // o arquivo não existe ou não abre (o botão mostra só a legenda).
+    virtual wxBitmap ModeIconBitmap(const char* name, int side) {
+        (void)name;
+        (void)side;
+        return wxBitmap();
+    }
 };
 
 class NavToolsPanel : public wxFrame {
@@ -77,7 +87,9 @@ public:
     void SetBearingDeg(double bearing_deg);
     void SetChartLock(bool checked);
     void SetShipCentreMode(bool centred);
-    void RestyleShipCentreButtons();
+    void RestyleModeButtons();
+    // Shift, Ctrl e Alt presos (desktop): Snap, Lock e Adjust mostram o modo em vigor.
+    void SetHeldModifiers(bool shift, bool ctrl, bool alt);
     void SetPencilMarks(const std::vector<PencilListEntry>& entries);
     void SetPencilArmed(bool armed);
     void SetCenterTouchArmed(bool armed);
@@ -92,7 +104,7 @@ private:
     void OnAdjustDragToggle(wxCommandEvent& event);
     void OnChartLockToggle(wxCommandEvent& event);
     void OnCentred(wxCommandEvent& event);
-    void OnOffCentred(wxCommandEvent& event);
+    bool FlipMode(ModeIconButton* button);
     void OnRulerCenter(wxCommandEvent& event);
     void OnCompassCenter(wxCommandEvent& event);
     void OnClose(wxCloseEvent& event);
@@ -124,12 +136,13 @@ private:
     bool m_allow_destroy = false;
     wxCheckBox* m_ruler = nullptr;
     wxCheckBox* m_compass = nullptr;
-    wxCheckBox* m_together = nullptr;
-    wxCheckBox* m_snap = nullptr;
-    wxCheckBox* m_adjust = nullptr;
-    wxCheckBox* m_chart_lock = nullptr;
-    ShipCentreButton* m_cent = nullptr;
-    ShipCentreButton* m_offcent = nullptr;
+    ModeIconButton* m_together = nullptr;
+    ModeIconButton* m_snap = nullptr;
+    ModeIconButton* m_adjust = nullptr;
+    ModeIconButton* m_chart_lock = nullptr;
+    ModeIconButton* m_cent = nullptr;
+    std::vector<ModeIconButton*> m_mode_buttons;
+    navtools::ModeModifiers m_held;
     DecimalSpin* m_bearing = nullptr;
     DecimalSpin* m_radius = nullptr;
     wxStaticText* m_bearing_readout = nullptr;

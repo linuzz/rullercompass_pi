@@ -2,6 +2,7 @@
 
 #include "display_scale.h"
 #include "mode_button_layout.h"
+#include "mode_buttons.h"
 #include "nav_geometry.h"
 #include "nav_session.h"
 #include "panel_layout.h"
@@ -13,7 +14,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <memory>
+#include <string>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -37,6 +40,7 @@
 #include <wx/tglbtn.h>
 #include <wx/timer.h>
 #include <wx/weakref.h>
+#include <wx/wrapsizer.h>
 
 #include "navtools_i18n.h"
 
@@ -352,93 +356,91 @@ private:
     int m_left = 2000;
 };
 
-void DrawModeIcon(wxDC& dc, const wxRect& rect, bool centred, const wxColour& ink) {
-    const navtools::ModeIconLayout layout =
-        navtools::ModeIconLayoutFor(centred ? navtools::ShipCentreMode::Centred : navtools::ShipCentreMode::OffCentred);
-    navtools::CrosshairTick ticks[4];
-    navtools::FourCrosshairTicks(layout.crosshair, ticks);
-    double hull_x[navtools::kShipHullCount];
-    double hull_y[navtools::kShipHullCount];
-    navtools::ShipHullLocal(hull_x, hull_y);
-
-    double min_x = ticks[0].from.x;
-    double max_x = ticks[0].from.x;
-    double min_y = ticks[0].from.y;
-    double max_y = ticks[0].from.y;
-    auto grow = [&](double x, double y) {
-        min_x = std::min(min_x, x);
-        max_x = std::max(max_x, x);
-        min_y = std::min(min_y, y);
-        max_y = std::max(max_y, y);
-    };
-    for (const navtools::CrosshairTick& tick : ticks) {
-        grow(tick.from.x, tick.from.y);
-        grow(tick.to.x, tick.to.y);
+// Legenda de cada botão de modo, no máximo 10 caracteres em cada idioma
+// (tests/test_i18n.py confere). CENT e OFF CENT não se traduzem.
+wxString ModeSubtitleText(navtools::ModeSubtitle subtitle) {
+    switch (subtitle) {
+        case navtools::ModeSubtitle::Snap:
+            return _("Snap");
+        case navtools::ModeSubtitle::Free:
+            return _("Free");
+        case navtools::ModeSubtitle::Locked:
+            return _("Locked");
+        case navtools::ModeSubtitle::Unlocked:
+            return _("Unlocked");
+        case navtools::ModeSubtitle::Together:
+            return _("Together");
+        case navtools::ModeSubtitle::Separate:
+            return _("Separate");
+        case navtools::ModeSubtitle::Adjust:
+            return _("Adjust");
+        case navtools::ModeSubtitle::Move:
+            return _("Move");
+        case navtools::ModeSubtitle::Cent:
+            return _("CENT");
+        case navtools::ModeSubtitle::OffCent:
+            return _("OFF CENT");
     }
-    for (int i = 0; i < navtools::kShipHullCount; ++i) {
-        const navtools::Vec2 northeast = navtools::RotateHullToNorthEast(hull_x[i], hull_y[i]);
-        grow(layout.ship.x + northeast.x, layout.ship.y + northeast.y);
-    }
-    const int pen_w = std::max(1, std::min(rect.width, rect.height) / 14);
-    const double span_x = std::max(0.01, max_x - min_x);
-    const double span_y = std::max(0.01, max_y - min_y);
-    const double scale =
-        std::min((rect.width - 2.0 * pen_w) / span_x, (rect.height - 2.0 * pen_w) / span_y);
-    const double mid_x = (min_x + max_x) / 2.0;
-    const double mid_y = (min_y + max_y) / 2.0;
-    const double origin_x = rect.x + rect.width / 2.0;
-    const double origin_y = rect.y + rect.height / 2.0;
-    auto map = [&](double x, double y) {
-        return wxPoint(static_cast<int>(std::lround(origin_x + (x - mid_x) * scale)),
-                       static_cast<int>(std::lround(origin_y - (y - mid_y) * scale)));
-    };
-
-    const wxDCClipper clip(dc, rect);
-    dc.SetPen(wxPen(ink, pen_w));
-    dc.SetBrush(*wxTRANSPARENT_BRUSH);
-    for (const navtools::CrosshairTick& tick : ticks) {
-        dc.DrawLine(map(tick.from.x, tick.from.y), map(tick.to.x, tick.to.y));
-    }
-    wxPoint polygon[navtools::kShipHullCount];
-    for (int i = 0; i < navtools::kShipHullCount; ++i) {
-        const navtools::Vec2 northeast = navtools::RotateHullToNorthEast(hull_x[i], hull_y[i]);
-        polygon[i] = map(layout.ship.x + northeast.x, layout.ship.y + northeast.y);
-    }
-    dc.DrawPolygon(navtools::kShipHullCount, polygon);
+    return wxString();
 }
 
 }  // namespace
 
-// wxToggleButton no wxMSW desenha o bitmap pelo BCM_SETIMAGELIST. Um bitmap
-// de 24 bits leva o fundo opaco por cima do botão azul, e a imagem de 40 px
-// aplicada depois do Fit invade a borda de cima. Este controle pinta o chrome
-// nativo e o traço direto no miolo, com margem nas quatro bordas.
-class ShipCentreButton : public wxControl {
+// Botão de modo do painel (Snap, Lock, Together, Adjust, CENT): moldura de
+// cantos arredondados desenhada aqui, o ícone de data/icons/ do modo e a
+// legenda embaixo, tudo no mesmo controle, para o toque na legenda também
+// valer no Android. O botão não muda o próprio valor: o clique manda
+// wxEVT_TOGGLEBUTTON e o painel troca o modo. Assim o filtro de toque do
+// Android descarta a repetição antes de qualquer mudança. Sem o SVG, só a
+// legenda. Como o ShipCentreButton da 1.0.8, desenha tudo no miolo, sem o
+// bitmap do wxToggleButton do wxMSW.
+class ModeIconButton : public wxControl {
 public:
-    ShipCentreButton(wxWindow* parent, const wxString& label, bool centred_glyph)
+    using IconSource = std::function<wxBitmap(const char* name, int side)>;
+
+    ModeIconButton(wxWindow* parent, navtools::PanelMode mode, bool stored, IconSource icons)
         : wxControl(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxWANTS_CHARS | wxFULL_REPAINT_ON_RESIZE),
-          m_centred_glyph(centred_glyph) {
-        SetLabel(label);
+          m_mode(mode),
+          m_stored(stored),
+          m_icons(std::move(icons)) {
         SetBackgroundStyle(wxBG_STYLE_PAINT);
-        Bind(wxEVT_PAINT, &ShipCentreButton::OnPaint, this);
+        Bind(wxEVT_PAINT, &ModeIconButton::OnPaint, this);
         Bind(wxEVT_ERASE_BACKGROUND, [](wxEraseEvent&) {});
-        Bind(wxEVT_LEFT_DOWN, &ShipCentreButton::OnLeftDown, this);
-        Bind(wxEVT_LEFT_DCLICK, &ShipCentreButton::OnLeftDown, this);
-        Bind(wxEVT_LEFT_UP, &ShipCentreButton::OnLeftUp, this);
-        Bind(wxEVT_ENTER_WINDOW, &ShipCentreButton::OnEnter, this);
-        Bind(wxEVT_LEAVE_WINDOW, &ShipCentreButton::OnLeave, this);
-        Bind(wxEVT_KEY_DOWN, &ShipCentreButton::OnKeyDown, this);
-        Bind(wxEVT_SET_FOCUS, &ShipCentreButton::OnFocus, this);
-        Bind(wxEVT_KILL_FOCUS, &ShipCentreButton::OnFocus, this);
+        Bind(wxEVT_LEFT_DOWN, &ModeIconButton::OnLeftDown, this);
+        Bind(wxEVT_LEFT_DCLICK, &ModeIconButton::OnLeftDown, this);
+        Bind(wxEVT_LEFT_UP, &ModeIconButton::OnLeftUp, this);
+        Bind(wxEVT_ENTER_WINDOW, &ModeIconButton::OnEnter, this);
+        Bind(wxEVT_LEAVE_WINDOW, &ModeIconButton::OnLeave, this);
+        Bind(wxEVT_KEY_DOWN, &ModeIconButton::OnKeyDown, this);
+        Bind(wxEVT_SET_FOCUS, &ModeIconButton::OnFocus, this);
+        Bind(wxEVT_KILL_FOCUS, &ModeIconButton::OnFocus, this);
     }
 
-    bool IsSelected() const { return m_selected; }
+    bool GetValue() const { return m_stored; }
 
-    void SetValue(bool selected) {
-        m_selected = selected;
-        wxFont font = GetFont();
-        font.SetWeight(selected ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
-        SetFont(font);
+    void SetValue(bool stored) {
+        if (stored == m_stored) {
+            return;
+        }
+        m_stored = stored;
+        Refresh();
+    }
+
+    // Teclas presas (só desktop): o botão mostra o modo em vigor até soltar.
+    void SetModifiers(const navtools::ModeModifiers& modifiers) {
+        const navtools::ModeFace before = Face();
+        m_modifiers = modifiers;
+        if (Face().on != before.on) {
+            Refresh();
+        }
+    }
+
+    navtools::ModeFace Face() const { return navtools::ModeButtonFace(m_mode, m_stored, m_modifiers); }
+
+    // Esquema de cores novo ou idioma: redesenha e mede de novo.
+    void Restyle() {
+        m_cache.clear();
+        InvalidateBestSize();
         Refresh();
     }
 
@@ -449,69 +451,95 @@ private:
         return (colour.Red() * 30 + colour.Green() * 59 + colour.Blue() * 11) / 100;
     }
 
-    void PaintFace(wxDC& dc, const wxRect& rect, bool pressed) {
-        const wxColour face = GetBackgroundColour().IsOk() ? GetBackgroundColour() : wxColour(240, 240, 240);
-        int flags = 0;
-        if (!IsEnabled()) {
-            flags |= wxCONTROL_DISABLED;
-        } else if (pressed) {
-            flags |= wxCONTROL_PRESSED;
-        } else if (m_hover) {
-            flags |= wxCONTROL_CURRENT;
+    static wxColour Shift(const wxColour& colour, int red, int green, int blue) {
+        auto clamp = [](int value) { return std::max(0, std::min(255, value)); };
+        return wxColour(clamp(colour.Red() + red), clamp(colour.Green() + green), clamp(colour.Blue() + blue));
+    }
+
+    // Ícone no tamanho em pixels; um arquivo que falta fica guardado como vazio.
+    const wxBitmap& Icon(const char* name, int side) {
+        const std::string key = std::string(name) + "@" + std::to_string(side);
+        auto found = m_cache.find(key);
+        if (found == m_cache.end()) {
+            wxBitmap bitmap = m_icons ? m_icons(name, side) : wxBitmap();
+            found = m_cache.emplace(key, bitmap.IsOk() ? bitmap : wxBitmap()).first;
         }
-        // Noite: o renderer do sistema continua claro. O esquema escuro do
-        // OpenCPN fica no fundo do diálogo; o selecionado ganha um azul contido.
-        if (Luma(face) < 90) {
-            wxColour fill = face;
-            if (pressed) {
-                fill = wxColour(std::min(255, face.Red() + 24), std::min(255, face.Green() + 52),
-                                std::min(255, face.Blue() + 96));
-            } else if (m_hover && IsEnabled()) {
-                fill = wxColour(std::min(255, face.Red() + 14), std::min(255, face.Green() + 14),
-                                std::min(255, face.Blue() + 14));
-            }
-            dc.SetBrush(wxBrush(fill));
-            dc.SetPen(wxPen(GetForegroundColour()));
-            dc.DrawRectangle(rect);
-            return;
+        return found->second;
+    }
+
+    wxSize SubtitleExtent(wxDC& dc) const {
+        // Mede as duas legendas: o botão não muda de largura ao trocar o modo.
+        int width = 0;
+        int height = 0;
+        for (bool on : {false, true}) {
+            const wxSize text = dc.GetTextExtent(ModeSubtitleText(navtools::ModeButtonFace(m_mode, on, {}).subtitle));
+            width = std::max(width, text.x);
+            height = std::max(height, text.y);
         }
-        wxRendererNative::Get().DrawPushButton(this, dc, rect, flags);
+        return wxSize(width, height);
     }
 
     void OnPaint(wxPaintEvent&) {
         wxAutoBufferedPaintDC dc(this);
         const wxRect rect = GetClientRect();
         const wxColour parent = GetParent() ? GetParent()->GetBackgroundColour() : wxColour(240, 240, 240);
-        dc.SetBackground(wxBrush(parent.IsOk() ? parent : wxColour(240, 240, 240)));
+        const wxColour back = parent.IsOk() ? parent : wxColour(240, 240, 240);
+        dc.SetBackground(wxBrush(back));
         dc.Clear();
-        const bool pressed = m_selected || m_armed;
-        PaintFace(dc, rect, pressed);
 
-        wxFont font = GetFont();
-        if (m_selected) {
-            font.SetWeight(wxFONTWEIGHT_BOLD);
+        const navtools::ModeFace face = Face();
+        const bool dark = Luma(back) < 90;
+        const bool pressed = m_armed && IsEnabled();
+        wxColour fill = dark ? back : wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE);
+        if (face.on) {
+            fill = dark ? Shift(back, 24, 52, 96) : Shift(fill, -30, -18, 10);
         }
-        dc.SetFont(font);
-        const wxString label = GetLabel();
-        const wxSize text = dc.GetTextExtent(label.empty() ? wxString(" ") : label);
+        if (pressed) {
+            fill = Shift(fill, -16, -16, -16);
+        } else if (m_hover && IsEnabled()) {
+            fill = Shift(fill, 14, 14, 14);
+        }
+        const int border = std::max(1, FromDIP(1));
+        const wxColour ink = IsEnabled() ? GetForegroundColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT);
+        wxColour edge = face.on ? wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT) : Shift(back, -70, -70, -70);
+        if (dark) {
+            edge = face.on ? Shift(back, 60, 110, 180) : ink;
+        }
+        wxRect frame = rect;
+        frame.Deflate(border);
+        const double radius = FromDIP(6);
+        dc.SetPen(wxPen(edge, face.on ? 2 * border : border));
+        dc.SetBrush(wxBrush(fill));
+        dc.DrawRoundedRectangle(frame, radius);
+
+        dc.SetFont(GetFont());
+        const wxString subtitle = ModeSubtitleText(face.subtitle);
+        const wxSize text = dc.GetTextExtent(subtitle.empty() ? wxString(" ") : subtitle);
         const int margin = FromDIP(8);
         const int gap = FromDIP(4);
-        const int icon_pref = FromDIP(36);
+        const int icon_pref = FromDIP(32);
         const ModeButtonLayout layout =
             LayoutModeButton(rect.width, rect.height, text.x, text.y, margin, gap, icon_pref);
+        const wxBitmap& icon = layout.icon_side > 4 ? Icon(face.icon, layout.icon_side) : wxNullBitmap;
 
-        dc.SetTextForeground(IsEnabled() ? GetForegroundColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+        dc.SetTextForeground(ink);
         dc.SetBackgroundMode(wxTRANSPARENT);
-        if (!label.empty()) {
-            dc.DrawText(label, layout.text_x, layout.text_y);
-        }
-        if (layout.icon_side > 4) {
-            DrawModeIcon(dc, wxRect(layout.icon_x, layout.icon_y, layout.icon_side, layout.icon_side), m_centred_glyph,
-                         dc.GetTextForeground());
+        {
+            // A chapa quadrada do SVG fica dentro da moldura arredondada.
+            wxRect inner = frame;
+            inner.Deflate(border + static_cast<int>(radius / 3));
+            const wxDCClipper clip(dc, inner);
+            if (icon.IsOk()) {
+                dc.DrawBitmap(icon, layout.icon_x, layout.icon_y, true);
+                dc.DrawText(subtitle, layout.text_x, layout.text_y);
+            } else {
+                // Sem o arquivo: só a legenda, no meio do botão.
+                dc.DrawText(subtitle, (rect.width - text.x) / 2, (rect.height - text.y) / 2);
+            }
         }
         if (HasFocus()) {
             wxRect focus = rect;
-            focus.Deflate(FromDIP(3));
+            focus.Deflate(FromDIP(4));
             if (focus.width > 0 && focus.height > 0) {
                 wxRendererNative::Get().DrawFocusRect(this, dc, focus, 0);
             }
@@ -519,14 +547,12 @@ private:
     }
 
     wxSize DoGetBestSize() const override {
-        wxClientDC dc(const_cast<ShipCentreButton*>(this));
-        wxFont font = GetFont();
-        font.SetWeight(wxFONTWEIGHT_BOLD);
-        dc.SetFont(font);
-        const wxSize text = dc.GetTextExtent(GetLabel().empty() ? wxString(" ") : GetLabel());
+        wxClientDC dc(const_cast<ModeIconButton*>(this));
+        dc.SetFont(GetFont());
+        const wxSize text = SubtitleExtent(dc);
         const int margin = FromDIP(8);
         const int gap = FromDIP(4);
-        const int icon = FromDIP(36);
+        const int icon = FromDIP(32);
         const int group_w = std::max(icon, text.x);
         return wxSize(group_w + 2 * margin, icon + gap + text.y + 2 * margin);
     }
@@ -534,7 +560,7 @@ private:
     void FireToggle() {
         wxCommandEvent event(wxEVT_TOGGLEBUTTON, GetId());
         event.SetEventObject(this);
-        event.SetInt(1);
+        event.SetInt(m_stored ? 0 : 1);
         ProcessWindowEvent(event);
     }
 
@@ -562,12 +588,14 @@ private:
         }
     }
 
-    void OnEnter(wxMouseEvent&) {
+    void OnEnter(wxMouseEvent& event) {
+        event.Skip();
         m_hover = true;
         Refresh();
     }
 
-    void OnLeave(wxMouseEvent&) {
+    void OnLeave(wxMouseEvent& event) {
+        event.Skip();
         m_hover = false;
         Refresh();
     }
@@ -586,8 +614,11 @@ private:
         event.Skip();
     }
 
-    bool m_centred_glyph = false;
-    bool m_selected = false;
+    navtools::PanelMode m_mode;
+    bool m_stored = false;
+    navtools::ModeModifiers m_modifiers;
+    IconSource m_icons;
+    std::map<std::string, wxBitmap> m_cache;
     bool m_armed = false;
     bool m_hover = false;
 };
@@ -1002,32 +1033,45 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     auto* sizer = new wxBoxSizer(wxVERTICAL);
 
 
-    m_together = AddCheck(body, sizer, _("Keep ruler (EBL) and dividers (VRM) together"), 2);
-    m_together->SetValue(state.keep_together);
-    m_together->SetToolTip(_(
-        "The ruler (EBL) passes through the center of the dividers (VRM). Dragging the line, the circumference, or the cross "
-        "moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference "
-        "changes the radius. Center moves both to the center of the chart."));
-
-    m_snap = AddCheck(body, sizer, _("Snap to tangent/center (or Shift)"), 2);
-    m_snap->SetValue(state.snap_enabled);
-    m_snap->SetToolTip(_(
+    // Os cinco modos numa fileira de botões com ícone e legenda (1.0.19). O
+    // texto das antigas caixas fica no nome do controle e na dica.
+    auto icons = [this](const char* name, int side) {
+        return m_host ? m_host->ModeIconBitmap(name, side) : wxBitmap();
+    };
+    auto* mode_row = new wxWrapSizer(wxHORIZONTAL);
+    auto add_mode = [&](navtools::PanelMode mode, bool stored, const wxString& label, const wxString& tip) {
+        auto* button = new ModeIconButton(body, mode, stored, icons);
+        button->SetName(label);
+        button->SetToolTip(tip.empty() ? label : label + "\n\n" + tip);
+        if (TouchLayout()) {
+            const int side = navtools::TouchSizesFor(touch_ui).button;
+            const wxSize best = button->GetBestSize();
+            button->SetMinSize(wxSize(std::max(best.GetWidth(), side), std::max(best.GetHeight(), side)));
+        }
+        mode_row->Add(button, 0, wxRIGHT | wxBOTTOM, 6);
+        m_mode_buttons.push_back(button);
+        return button;
+    };
+    m_snap = add_mode(navtools::PanelMode::Snap, state.snap_enabled, _("Snap to tangent/center (or Shift)"), _(
         "With the two tools separate, the ruler (EBL) snaps to the center or the tangent of the dividers (VRM), and the "
         "dividers (VRM) snap to the line. Hold Shift to snap for that drag only. It stays inactive while Alt, or adjust "
         "radius/angle, is rotating the line or changing the radius."));
-
-    m_adjust = AddCheck(body, sizer, _("Adjust radius/angle while dragging (or Alt)"), 2);
-    m_adjust->SetValue(state.adjust_on_drag);
-    m_adjust->SetToolTip(_(
+    m_chart_lock = add_mode(navtools::PanelMode::Lock, false, _("Lock on the chart (or Ctrl)"), _(
+        "The click passes through the ruler (EBL) and the dividers (VRM) and selects the chart object. Hold Ctrl to lock only "
+        "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
+    m_together = add_mode(navtools::PanelMode::Together, state.keep_together,
+                          _("Keep ruler (EBL) and dividers (VRM) together"), _(
+        "The ruler (EBL) passes through the center of the dividers (VRM). Dragging the line, the circumference, or the cross "
+        "moves both. With Alt, or with adjust radius/angle, the line rotates the bearing and the circumference "
+        "changes the radius. Center moves both to the center of the chart."));
+    m_adjust = add_mode(navtools::PanelMode::Adjust, state.adjust_on_drag,
+                        _("Adjust radius/angle while dragging (or Alt)"), _(
         "Dragging the circumference changes the radius, and dragging the line rotates the true bearing about the "
         "anchor. The cross keeps moving the center. When this is off, hold Alt to adjust for that drag only. The "
         "option is saved."));
-
-    m_chart_lock = AddCheck(body, sizer, _("Lock on the chart (or Ctrl)"), 8);
-    m_chart_lock->SetValue(false);
-    m_chart_lock->SetToolTip(_(
-        "The click passes through the ruler (EBL) and the dividers (VRM) and selects the chart object. Hold Ctrl to lock only "
-        "while the key is down. When checked, it turns itself off after 10 minutes and is not saved."));
+    // O diálogo abre em OFF CENT; a dica acompanha o modo (SetShipCentreMode).
+    m_cent = add_mode(navtools::PanelMode::Cent, false, "CENT", wxString());
+    sizer->Add(mode_row, 0, wxEXPAND | wxBOTTOM, 2);
 
     if (TouchLayout()) {
         m_center_here = new wxButton(body, wxID_ANY, _("Center ERBL here"));
@@ -1035,19 +1079,6 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
             _("Tap the chart to place the ruler (EBL) and the dividers (VRM) at that point."));
         sizer->Add(m_center_here, 0, wxBOTTOM, 8);
     }
-
-    auto* mode_row = new wxBoxSizer(wxHORIZONTAL);
-    m_cent = new ShipCentreButton(body, _("CENT"), true);
-    m_cent->SetToolTip(_(
-        "Centred (CENT). Fixes the line and the circle on own ship and follows the movement. Dragging to move the "
-        "line, the circumference, or the center switches to Off centred."));
-    m_offcent = new ShipCentreButton(body, _("OFF CENT"), false);
-    m_offcent->SetValue(true);
-    m_offcent->SetToolTip(_(
-        "Off centred (OFF CENT). The line and the circle stay free on the chart and do not follow the ship."));
-    mode_row->Add(m_cent, 0, wxRIGHT, 6);
-    mode_row->Add(m_offcent, 0);
-    sizer->Add(mode_row, 0, wxBOTTOM, 8);
 
     m_ruler = AddCheck(body, sizer, _("Parallel ruler (EBL)"), 2);
     m_ruler->SetValue(state.ruler_enabled);
@@ -1201,12 +1232,20 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         SetSizer(root);
     }
 
-    m_together->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnKeepTogetherToggle, this);
-    m_snap->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnSnapToggle, this);
-    m_adjust->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnAdjustDragToggle, this);
-    m_chart_lock->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnChartLockToggle, this);
+    m_together->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnKeepTogetherToggle, this);
+    m_snap->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnSnapToggle, this);
+    m_adjust->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnAdjustDragToggle, this);
+    m_chart_lock->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnChartLockToggle, this);
     m_cent->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnCentred, this);
-    m_offcent->Bind(wxEVT_TOGGLEBUTTON, &NavToolsPanel::OnOffCentred, this);
+    if (!TouchLayout()) {
+        // Tecla solta fora da carta: o próximo movimento sobre os botões corrige.
+        for (ModeIconButton* button : m_mode_buttons) {
+            button->Bind(wxEVT_MOTION, [this](wxMouseEvent& event) {
+                event.Skip();
+                SetHeldModifiers(event.ShiftDown(), event.ControlDown(), event.AltDown());
+            });
+        }
+    }
     m_ruler->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnRulerToggle, this);
     m_compass->Bind(wxEVT_CHECKBOX, &NavToolsPanel::OnCompassToggle, this);
     m_ruler_center->Bind(wxEVT_BUTTON, &NavToolsPanel::OnRulerCenter, this);
@@ -1252,8 +1291,6 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         m_save_mark->SetName("Save marking");
         m_toggle_marks->SetName("Show markings");
         m_delete_all->SetName("Delete all");
-        m_cent->SetName("CENT");
-        m_offcent->SetName("OFF CENT");
         if (m_center_here) {
             m_center_here->SetName("Center ERBL here");
         }
@@ -1297,7 +1334,7 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     });
     UpdateReadouts();
     SetShipCentreMode(false);
-    RestyleShipCentreButtons();
+    RestyleModeButtons();
     Fit();
     if (TouchLayout()) {
         KeepInsideWorkArea();
@@ -1419,25 +1456,34 @@ void NavToolsPanel::OnCompassToggle(wxCommandEvent&) {
     m_host->OnCompassEnabled(m_compass->GetValue());
 }
 
-void NavToolsPanel::OnKeepTogetherToggle(wxCommandEvent&) {
-    if (m_updating || !m_host || !m_together) {
-        return;
+// O botão não muda sozinho: cada clique que passou pelo filtro de toque
+// troca o modo aqui e avisa o host, como a caixa de marcar fazia.
+bool NavToolsPanel::FlipMode(ModeIconButton* button) {
+    if (m_updating || !m_host || !button) {
+        return false;
     }
-    m_host->OnKeepTogether(m_together->GetValue());
+    button->SetValue(!button->GetValue());
+    NoteTouch(wxString::Format("mode \"%s\" %s", button->GetName(), button->GetValue() ? "on" : "off"));
+    RequestTouchRepaint();
+    return true;
+}
+
+void NavToolsPanel::OnKeepTogetherToggle(wxCommandEvent&) {
+    if (FlipMode(m_together)) {
+        m_host->OnKeepTogether(m_together->GetValue());
+    }
 }
 
 void NavToolsPanel::OnSnapToggle(wxCommandEvent&) {
-    if (m_updating || !m_host || !m_snap) {
-        return;
+    if (FlipMode(m_snap)) {
+        m_host->OnSnapEnabled(m_snap->GetValue());
     }
-    m_host->OnSnapEnabled(m_snap->GetValue());
 }
 
 void NavToolsPanel::OnAdjustDragToggle(wxCommandEvent&) {
-    if (m_updating || !m_host || !m_adjust) {
-        return;
+    if (FlipMode(m_adjust)) {
+        m_host->OnAdjustOnDrag(m_adjust->GetValue());
     }
-    m_host->OnAdjustOnDrag(m_adjust->GetValue());
 }
 
 void NavToolsPanel::SetChartLock(bool checked) {
@@ -1446,6 +1492,7 @@ void NavToolsPanel::SetChartLock(bool checked) {
         m_chart_lock->SetValue(checked);
     }
     m_updating = false;
+    // A trava que expira sozinha (10 min) troca o ícone; no Android, à força.
     RequestTouchRepaint(150);
 }
 
@@ -1453,46 +1500,60 @@ void NavToolsPanel::SetShipCentreMode(bool centred) {
     m_updating = true;
     if (m_cent) {
         m_cent->SetValue(centred);
-    }
-    if (m_offcent) {
-        m_offcent->SetValue(!centred);
+        const wxString tip = centred
+                                 ? _("Centred (CENT). Fixes the line and the circle on own ship and follows the "
+                                     "movement. Dragging to move the line, the circumference, or the center switches "
+                                     "to Off centred.")
+                                 : _("Off centred (OFF CENT). The line and the circle stay free on the chart and do "
+                                     "not follow the ship.");
+        m_cent->SetToolTip(tip);
     }
     m_updating = false;
     RequestTouchRepaint(150);
 }
 
-void NavToolsPanel::RestyleShipCentreButtons() {
-    if (m_cent) {
-        m_cent->SetLabel(_("CENT"));
-        m_cent->Refresh();
+void NavToolsPanel::SetHeldModifiers(bool shift, bool ctrl, bool alt) {
+    if (TouchLayout()) {
+        return;
     }
-    if (m_offcent) {
-        m_offcent->SetLabel(_("OFF CENT"));
-        m_offcent->Refresh();
+    navtools::ModeModifiers held;
+    held.shift = shift;
+    held.ctrl = ctrl;
+    held.alt = alt;
+    if (held == m_held) {
+        return;
+    }
+    m_held = held;
+    for (ModeIconButton* button : {m_snap, m_chart_lock, m_adjust}) {
+        if (button) {
+            button->SetModifiers(held);
+        }
+    }
+}
+
+void NavToolsPanel::RestyleModeButtons() {
+    for (ModeIconButton* button : m_mode_buttons) {
+        button->Restyle();
+    }
+    if (m_controls) {
+        m_controls->Layout();
     }
 }
 
 void NavToolsPanel::OnCentred(wxCommandEvent&) {
-    if (m_updating || !m_host) {
+    if (m_updating || !m_host || !m_cent) {
         return;
     }
-    SetShipCentreMode(true);
-    m_host->OnShipCentreMode(true);
-}
-
-void NavToolsPanel::OnOffCentred(wxCommandEvent&) {
-    if (m_updating || !m_host) {
-        return;
-    }
-    SetShipCentreMode(false);
-    m_host->OnShipCentreMode(false);
+    const bool centred = !m_cent->GetValue();
+    SetShipCentreMode(centred);
+    NoteTouch(wxString::Format("mode \"CENT\" %s", centred ? "on" : "off"));
+    m_host->OnShipCentreMode(centred);
 }
 
 void NavToolsPanel::OnChartLockToggle(wxCommandEvent&) {
-    if (m_updating || !m_host || !m_chart_lock) {
-        return;
+    if (FlipMode(m_chart_lock)) {
+        m_host->OnChartLock(m_chart_lock->GetValue());
     }
-    m_host->OnChartLock(m_chart_lock->GetValue());
 }
 
 void NavToolsPanel::OnRulerCenter(wxCommandEvent&) {
@@ -1656,7 +1717,7 @@ void NavToolsPanel::KeepInsideWorkArea() {
                       m_center_touch_armed ? _("Center ERBL here") : _("Tap the chart"));
     // As marcações ficam na mesma rolagem, abaixo dos controles.
     const int controls_width = area.GetWidth() - 16;
-    const int box_width = m_together ? m_together->GetBestSize().GetWidth() : 0;
+    const int box_width = m_ruler ? m_ruler->GetBestSize().GetWidth() : 0;
     const int scrollbar = navtools::TouchSizesFor(ui).scroll_bar;
     m_touch_wrap = std::max(navtools::ScalePx(80, ui), controls_width - box_width - 6 - scrollbar);
     WrapTouchLabels(m_touch_wrap);

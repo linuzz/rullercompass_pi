@@ -60,6 +60,30 @@ msgstr "Centred (CENT). Fixa a linha e o círculo no próprio navio e acompanha 
 msgid "OFF CENT"
 msgstr "OFF CENT"
 
+msgid "Snap"
+msgstr "Grudado"
+
+msgid "Free"
+msgstr "Solto"
+
+msgid "Locked"
+msgstr "Travado"
+
+msgid "Unlocked"
+msgstr "Destravado"
+
+msgid "Together"
+msgstr "Juntos"
+
+msgid "Separate"
+msgstr "Separados"
+
+msgid "Adjust"
+msgstr "Ajustar"
+
+msgid "Move"
+msgstr "Mover"
+
 msgid "Off centred (OFF CENT). The line and the circle stay free on the chart and do not follow the ship."
 msgstr "Off centred (OFF CENT). A linha e o círculo ficam livres na carta e não seguem o navio."
 
