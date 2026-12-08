@@ -604,10 +604,14 @@ private:
     void OnKeyDown(wxKeyEvent& event) {
         const int key = event.GetKeyCode();
         if (key == WXK_SPACE || key == WXK_RETURN || key == WXK_NUMPAD_ENTER) {
-            // Tecla presa não fica trocando o modo.
-            if (!event.IsAutoRepeat()) {
-                FireToggle();
+            // Tecla presa não fica trocando o modo. O wxQt 3.1.0 do Android
+            // não tem IsAutoRepeat (e ali não há teclado físico).
+#if wxCHECK_VERSION(3, 2, 0)
+            if (event.IsAutoRepeat()) {
+                return;
             }
+#endif
+            FireToggle();
             return;
         }
         event.Skip();
