@@ -2166,6 +2166,36 @@ bool InsideButton(const ModeButtonLayout& layout, int width, int height, int mar
     return icon && text && order && layout.icon_side > 0;
 }
 
+void TestRoundedIconCorners() {
+    constexpr int kSide = 48;
+    constexpr double kRadius = 6.0;
+    // Canto cortado, meio e bordas retas mantidos, mesmo corte nos quatro cantos.
+    EXPECT(RoundedSquareAlpha(0, 0, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide - 1, 0, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(0, kSide - 1, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide - 1, kSide - 1, kSide, kRadius) == 0);
+    EXPECT(RoundedSquareAlpha(kSide / 2, kSide / 2, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(kSide / 2, 0, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(0, kSide / 2, kSide, kRadius) == 255);
+    EXPECT(RoundedSquareAlpha(6, 6, kSide, kRadius) == 255);
+    for (int y = 0; y < kSide; ++y) {
+        for (int x = 0; x < kSide; ++x) {
+            const int a = RoundedSquareAlpha(x, y, kSide, kRadius);
+            EXPECT(a == RoundedSquareAlpha(kSide - 1 - x, y, kSide, kRadius));
+            EXPECT(a == RoundedSquareAlpha(x, kSide - 1 - y, kSide, kRadius));
+        }
+    }
+    // Borda suave: algum pixel da curva fica entre 0 e 255.
+    bool partial = false;
+    for (int i = 0; i < 6; ++i) {
+        const int a = RoundedSquareAlpha(i, 1, kSide, kRadius);
+        partial = partial || (a > 0 && a < 255);
+    }
+    EXPECT(partial);
+    EXPECT(RoundedSquareAlpha(0, 0, kSide, 0.0) == 255);
+    EXPECT(RoundedSquareAlpha(kSide, 0, kSide, kRadius) == 0);
+}
+
 void TestModeButtonAndErblIcon() {
     constexpr int kMargin = 8;
     constexpr int kGap = 4;
@@ -2482,6 +2512,7 @@ int main() {
     TestCenterErbl();
     TestDialogAndShipCentre();
     TestModeButtonAndErblIcon();
+    TestRoundedIconCorners();
     TestDisplayedDecimalPoint();
     TestTouchLayout();
     TestDisplayScale();

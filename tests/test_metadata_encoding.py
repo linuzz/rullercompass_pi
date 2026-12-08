@@ -23,8 +23,8 @@ def check_dialog_and_toolbar() -> None:
         raise SystemExit("o diálogo deixou de ajustar o tamanho ao conteúdo")
     if "wxBitmap(kSize, kSize, 24)" in panel or "SetBitmap(" in panel:
         raise SystemExit("CENT/OFF CENT ainda desenham um bitmap opaco")
-    if "LayoutModeButton" not in panel or "FromDIP(8)" not in panel:
-        raise SystemExit("CENT/OFF CENT perderam a margem interna")
+    if "LayoutModeButton" not in panel or "RoundedSquareAlpha" not in panel:
+        raise SystemExit("os botões de modo perderam a moldura arredondada do ícone")
     pi = (ROOT / "src" / "navtools_pi.cpp").read_text(encoding="utf-8")
     if '"navtools_pi_toolbar.svg"' in pi or "navtools_icon.xpm" in pi:
         raise SystemExit("o estado normal da barra ainda aponta para o ícone antigo")

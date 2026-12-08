@@ -26,6 +26,7 @@
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
 #include <wx/eventfilter.h>
+#include <wx/image.h>
 #include <wx/log.h>
 #include <wx/panel.h>
 #include <wx/renderer.h>
@@ -386,9 +387,9 @@ wxString ModeSubtitleText(navtools::ModeSubtitle subtitle) {
 
 }  // namespace
 
-// Botão de modo do painel (Snap, Lock, Together, Adjust, CENT): moldura de
-// cantos arredondados desenhada aqui, o ícone de data/icons/ do modo e a
-// legenda embaixo, tudo no mesmo controle, para o toque na legenda também
+// Botão de modo do painel (Snap, Lock, Together, Adjust, CENT): o ícone de
+// data/icons/ do modo ocupa a moldura de cantos arredondados desenhada aqui, e
+// a legenda fica embaixo da moldura, tudo no mesmo controle, para o toque na legenda também
 // valer no Android. O botão não muda o próprio valor: o clique manda
 // wxEVT_TOGGLEBUTTON e o painel troca o modo. Assim o filtro de toque do
 // Android descarta a repetição antes de qualquer mudança. Sem o SVG, só a
@@ -445,9 +446,19 @@ public:
         Refresh();
     }
 
+    // Lado da moldura do ícone em pixels: 48 DIP no desktop; no toque o
+    // painel passa o lado do botão de toque (TouchSizes::button).
+    void SetFrameSide(int side) {
+        m_frame_side = side;
+        InvalidateBestSize();
+        Refresh();
+    }
+
     bool AcceptsFocus() const override { return IsEnabled(); }
 
 private:
+    int FrameSide() const { return m_frame_side > 0 ? m_frame_side : FromDIP(48); }
+
     static int Luma(const wxColour& colour) {
         return (colour.Red() * 30 + colour.Green() * 59 + colour.Blue() * 11) / 100;
     }
@@ -457,12 +468,33 @@ private:
         return wxColour(clamp(colour.Red() + red), clamp(colour.Green() + green), clamp(colour.Blue() + blue));
     }
 
-    // Ícone no tamanho em pixels; um arquivo que falta fica guardado como vazio.
-    const wxBitmap& Icon(const char* name, int side) {
-        const std::string key = std::string(name) + "@" + std::to_string(side);
+    // Ícone no tamanho em pixels, com os cantos cortados em curva de raio
+    // `radius` (alfa transparente fora); um arquivo que falta fica como vazio.
+    const wxBitmap& Icon(const char* name, int side, int radius) {
+        const std::string key = std::string(name) + "@" + std::to_string(side) + "r" + std::to_string(radius);
         auto found = m_cache.find(key);
         if (found == m_cache.end()) {
             wxBitmap bitmap = m_icons ? m_icons(name, side) : wxBitmap();
+            if (bitmap.IsOk() && radius > 0) {
+                wxImage image = bitmap.ConvertToImage();
+                if (!image.HasAlpha()) {
+                    image.InitAlpha();  // também passa a máscara, se houver, para o alfa
+                }
+                const int w = image.GetWidth();
+                const int h = image.GetHeight();
+                const int s = std::min(w, h);
+                const int ox = (w - s) / 2;
+                const int oy = (h - s) / 2;
+                unsigned char* alpha = image.GetAlpha();
+                for (int y = 0; alpha && y < h; ++y) {
+                    for (int x = 0; x < w; ++x) {
+                        const int cover = RoundedSquareAlpha(x - ox, y - oy, s, radius);
+                        unsigned char& a = alpha[y * w + x];
+                        a = static_cast<unsigned char>(a * cover / 255);
+                    }
+                }
+                bitmap = wxBitmap(image);
+            }
             found = m_cache.emplace(key, bitmap.IsOk() ? bitmap : wxBitmap()).first;
         }
         return found->second;
@@ -506,56 +538,62 @@ private:
         if (dark) {
             edge = face.on ? Shift(back, 60, 110, 180) : ink;
         }
-        wxRect frame = rect;
-        frame.Deflate(border);
-        const double radius = FromDIP(6);
-        dc.SetPen(wxPen(edge, face.on ? 2 * border : border));
-        dc.SetBrush(wxBrush(fill));
-        dc.DrawRoundedRectangle(frame, radius);
-
         dc.SetFont(GetFont());
         const wxString subtitle = ModeSubtitleText(face.subtitle);
         const wxSize text = dc.GetTextExtent(subtitle.empty() ? wxString(" ") : subtitle);
-        const int margin = FromDIP(8);
         const int gap = FromDIP(4);
-        const int icon_pref = FromDIP(32);
+        // Sem margem: a moldura é o quadrado do ícone, no alto e centrado, e a
+        // legenda fica embaixo dela.
         const ModeButtonLayout layout =
-            LayoutModeButton(rect.width, rect.height, text.x, text.y, margin, gap, icon_pref);
-        const wxBitmap& icon = layout.icon_side > 4 ? Icon(face.icon, layout.icon_side) : wxNullBitmap;
+            LayoutModeButton(rect.width, rect.height, text.x, text.y, 0, gap, FrameSide());
+        const wxRect frame(layout.icon_x, layout.icon_y, layout.icon_side, layout.icon_side);
+        const double radius = FromDIP(6);
+        const int pen = face.on ? 2 * border : border;
+        wxRect outline = frame;
+        outline.Deflate(pen / 2);
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(fill));
+        dc.DrawRoundedRectangle(outline, radius);
 
+        // O ícone enche a moldura até a borda, com os cantos cortados na curva
+        // dela; a borda vem por cima.
+        wxRect inner = frame;
+        inner.Deflate(pen);
+        const int side = std::min(inner.width, inner.height);
+        const int inner_radius = std::max(0, static_cast<int>(radius) - pen);
+        const wxBitmap& icon = side > 4 ? Icon(face.icon, side, inner_radius) : wxNullBitmap;
+        if (icon.IsOk()) {
+            dc.DrawBitmap(icon, inner.x + (inner.width - icon.GetWidth()) / 2,
+                          inner.y + (inner.height - icon.GetHeight()) / 2, true);
+        }
+        dc.SetPen(wxPen(edge, pen));
+        dc.SetBrush(*wxTRANSPARENT_BRUSH);
+        dc.DrawRoundedRectangle(outline, radius);
+        // Sem o arquivo a moldura fica vazia e a legenda continua embaixo.
         dc.SetTextForeground(ink);
         dc.SetBackgroundMode(wxTRANSPARENT);
-        {
-            // A chapa quadrada do SVG fica dentro da moldura arredondada.
-            wxRect inner = frame;
-            inner.Deflate(border + static_cast<int>(radius / 3));
-            const wxDCClipper clip(dc, inner);
-            if (icon.IsOk()) {
-                dc.DrawBitmap(icon, layout.icon_x, layout.icon_y, true);
-                dc.DrawText(subtitle, layout.text_x, layout.text_y);
-            } else {
-                // Sem o arquivo: só a legenda, no meio do botão.
-                dc.DrawText(subtitle, (rect.width - text.x) / 2, (rect.height - text.y) / 2);
-            }
-        }
+        dc.DrawText(subtitle, layout.text_x, layout.text_y);
+
         if (HasFocus()) {
-            wxRect focus = rect;
-            focus.Deflate(FromDIP(4));
+            wxRect focus = frame;
+            focus.Inflate(FromDIP(2));
+            focus.Intersect(rect);
             if (focus.width > 0 && focus.height > 0) {
                 wxRendererNative::Get().DrawFocusRect(this, dc, focus, 0);
             }
         }
     }
 
+    // Largura: a moldura ou a legenda mais larga do próprio modo; o painel
+    // depois iguala os cinco botões (EqualizeModeButtons).
     wxSize DoGetBestSize() const override {
         wxClientDC dc(const_cast<ModeIconButton*>(this));
         dc.SetFont(GetFont());
         const wxSize text = SubtitleExtent(dc);
-        const int margin = FromDIP(8);
+        const int pad = FromDIP(4);
         const int gap = FromDIP(4);
-        const int icon = FromDIP(32);
-        const int group_w = std::max(icon, text.x);
-        return wxSize(group_w + 2 * margin, icon + gap + text.y + 2 * margin);
+        const int side = FrameSide();
+        return wxSize(std::max(side, text.x) + 2 * pad, side + gap + text.y + pad);
     }
 
     void FireToggle() {
@@ -634,7 +672,23 @@ private:
     std::map<std::string, wxBitmap> m_cache;
     bool m_armed = false;
     bool m_hover = false;
+    int m_frame_side = 0;
 };
+
+namespace {
+
+// Os cinco botões de modo com o mesmo tamanho: o do maior entre eles.
+void EqualizeModeButtons(const std::vector<ModeIconButton*>& buttons) {
+    wxSize size(0, 0);
+    for (ModeIconButton* button : buttons) {
+        size.IncTo(button->GetBestSize());
+    }
+    for (ModeIconButton* button : buttons) {
+        button->SetMinSize(size);
+    }
+}
+
+}  // namespace
 
 namespace {
 
@@ -1051,17 +1105,17 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
     auto icons = [this](const char* name, int side) {
         return m_host ? m_host->ModeIconBitmap(name, side) : wxBitmap();
     };
-    auto* mode_row = new wxWrapSizer(wxHORIZONTAL);
+    // Grade de 3 colunas: células iguais, e o quarto e o quinto botões descem
+    // para a segunda linha em vez de sair pela borda (Android).
+    auto* mode_row = new wxGridSizer(3, 6, 6);
     auto add_mode = [&](navtools::PanelMode mode, bool stored, const wxString& label, const wxString& tip) {
         auto* button = new ModeIconButton(body, mode, stored, icons);
         button->SetName(label);
         button->SetToolTip(tip.empty() ? label : label + "\n\n" + tip);
         if (TouchLayout()) {
-            const int side = navtools::TouchSizesFor(touch_ui).button;
-            const wxSize best = button->GetBestSize();
-            button->SetMinSize(wxSize(std::max(best.GetWidth(), side), std::max(best.GetHeight(), side)));
+            button->SetFrameSide(navtools::TouchSizesFor(touch_ui).button);
         }
-        mode_row->Add(button, 0, wxRIGHT | wxBOTTOM, 6);
+        mode_row->Add(button, 0, wxALIGN_CENTER_HORIZONTAL);
         m_mode_buttons.push_back(button);
         return button;
     };
@@ -1084,7 +1138,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
         "option is saved."));
     // O diálogo abre em OFF CENT; a dica acompanha o modo (SetShipCentreMode).
     m_cent = add_mode(navtools::PanelMode::Cent, false, "CENT", wxString());
-    sizer->Add(mode_row, 0, wxEXPAND | wxBOTTOM, 2);
+    EqualizeModeButtons(m_mode_buttons);
+    sizer->Add(mode_row, 0, wxBOTTOM, 8);
 
     if (TouchLayout()) {
         m_center_here = new wxButton(body, wxID_ANY, _("Center ERBL here"));
@@ -1550,6 +1605,7 @@ void NavToolsPanel::RestyleModeButtons() {
     for (ModeIconButton* button : m_mode_buttons) {
         button->Restyle();
     }
+    EqualizeModeButtons(m_mode_buttons);
     if (m_controls) {
         m_controls->Layout();
     }

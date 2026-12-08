@@ -45,8 +45,9 @@ MSC.1/Circ.1609. Esse ícone não muda.
   desktop), o botão do modo da tecla mostra o modo em vigor (`snap_on`,
   `lock_on`, `adjust_on`) até soltar, sem mudar o valor gravado. Ao fim dos
   10 minutos da trava, o botão volta a `lock_off` sozinho.
-- No painel, o botão desenha a moldura de cantos arredondados e a legenda em
-  volta do SVG; a chapa do SVG continua quadrada. O tarball leva os 10 SVG
+- No painel, o SVG enche a moldura de cantos arredondados desenhada pelo
+  botão, com os cantos cortados na curva dela, e a legenda fica embaixo da
+  moldura; a chapa do arquivo SVG continua quadrada. O tarball leva os 10 SVG
   em `data/icons/` (sem `_template.svg` nem este README).
 
 `tests/test_mode_icons.py` confere estas regras.
