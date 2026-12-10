@@ -26,7 +26,7 @@ O mapa [`FEATURES_MAP.md`](FEATURES_MAP.md) é a lista lida primeiro: uma linha 
 - Build Windows Win32 para o OpenCPN 5.12 oficial, com o metadata que o Plugin Manager instala e o português da lista de plugins legível. Ver [1.0.1](#v101-win32). Substitui o alvo Windows x64 da publicação inicial.
 - Rótulos desenhados na carta na orientação certa, no OpenGL e no DC. Ver [1.0.2](#v102-rotulos).
 - Publicação da release contínua `latest` e das tags `v*`, com os binários Windows, os tarballs Ubuntu e Flatpak e, desde o suporte Android, o tarball `android-arm64`. Ver [1.0.0, release](#v100-release), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2). Só a `main` e as tags `v*` publicam; um disparo manual em outro branch não troca a `latest`. Ver [catálogo de plugins](#catalogo).
-- Catálogo de plugins próprio numa URL fixa (`https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml`), com o build da `main` e os builds dos PRs abertos, nos quatro alvos, para instalar e atualizar pelo Plugin Manager sem importar arquivo, inclusive no Android. Cada build tem nome de tarball único. Ver [catálogo de plugins](#catalogo).
+- Catálogo de plugins compartilhado numa URL fixa (`https://github.com/linuzz/opencpn-plugin-catalog/releases/download/catalog/ocpn-plugins.xml`), com o build da `main` e os builds dos PRs abertos, nos quatro alvos, para instalar e atualizar pelo Plugin Manager sem importar arquivo, inclusive no Android. Cada build tem nome de tarball único. Ver [catálogo compartilhado](#catalogo-compartilhado), que substitui o catálogo próprio do [PR #24](#catalogo).
 - Limpeza dos assets antigos da release `latest` antes de publicar arquivos novos. O que fica é o build atual: a DLL Win32, o tarball Windows, os tarballs Linux e o tarball Android. Ver [PR #5](#pr5-latest), [Linux, fase 1](#linux-fase1) e [Android, fase 2](#android-fase2).
 - Botão de modo para acoplar régua e compasso, de modo que se movam juntos. Ver [1.0.3, acoplar](#v103-acoplar). A checkbox virou botão com ícone na [1.0.19](#v1019-modos).
 - Snap com `Shift` ou o botão de modo **Snap**: a linha gruda na tangente ou no centro do círculo, e o círculo gruda pelas tangentes ou pelo centro na linha, no que estiver mais próximo. Ver [1.0.3, snap](#v103-snap).
@@ -546,7 +546,7 @@ Gerenciador e persistência, como na seção anterior:
 
 ### Catálogo de plugins próprio (PR #24)
 
-**Estado:** em vigor. Não muda a versão do plugin, que continua `1.0.12`, nem o código C++. Altera, com autorização expressa do Linus no planejamento (2026-12-07, "Approve all"), a [1.0.0, release](#v100-release) e a [1.0.1](#v101-win32), como indicado nelas. A limpeza da `latest` do [PR #5](#pr5-latest) não muda.
+**Estado:** em vigor em parte. O catálogo neste repositório (release `catalog`, `ci/make_catalog.py`, job `catalog`) foi substituído pelo [catálogo compartilhado](#catalogo-compartilhado). Continuam em vigor: nomes de tarball únicos, versão e pré-release `pr-<N>` dos builds de PR, PR de fork sem publicação e só a `main` e as tags `v*` publicando na `latest`. Não muda a versão do plugin, que continua `1.0.12`, nem o código C++. Altera, com autorização expressa do Linus no planejamento (2026-12-07, "Approve all"), a [1.0.0, release](#v100-release) e a [1.0.1](#v101-win32), como indicado nelas. A limpeza da `latest` do [PR #5](#pr5-latest) não muda.
 
 **Pedido:** "Can I make my own catalog and point to my GitHub plugin repo?", e depois "I want to test PRs also" e "the catalog should be the same catalog, so I dont have to connect my phone through USB to update files". No Android o **Importar plugin** só enxerga a pasta do próprio app, então o tarball em Downloads não serve.
 
@@ -557,6 +557,19 @@ Gerenciador e persistência, como na seção anterior:
 - O catálogo é refeito do zero a cada execução (`ci/make_catalog.py`), com os tarballs da `latest` e das `pr-<N>` de PRs abertos. Um escritor por vez (grupo de concorrência `catalog`); se o GitHub cancelar uma execução pendente, a seguinte inclui tudo. Se um build falha, o catálogo anterior fica.
 - Só a `main` (e as tags `v*`) publicam na `latest`. Um disparo manual em outro branch compila mas não troca a `latest`.
 - Enquanto o catálogo personalizado está ativo, os plugins oficiais somem da lista até voltar ao catálogo **master**. Escolher entre a `main` e um PR é pelo seletor de versão do Plugin Manager; um PR com a mesma versão da `main` aparece como **Reinstalar**.
+
+<a id="catalogo-compartilhado"></a>
+
+### Catálogo de plugins compartilhado (opencpn-plugin-catalog, ciclo 001)
+
+**Estado:** em vigor. Não muda a versão do plugin nem o código C++. Substitui o catálogo próprio do [PR #24](#catalogo); os jobs `release` e `pr-release` não mudam.
+
+**Pedido** (Linus, ciclo 003 do rullercompass_pi): "maybe we can create an independent repo to manage it across different repos plugins." Autorização para retirar o catálogo próprio (2026-12-10): "you can proceed up until task 11" e "you have my approval to push and to merg these PRs".
+
+- Um só catálogo para os plugins do linuzz, no repositório `linuzz/opencpn-plugin-catalog`: `https://github.com/linuzz/opencpn-plugin-catalog/releases/download/catalog/ocpn-plugins.xml`. A configuração no OpenCPN é a mesma do catálogo próprio, com a URL nova.
+- Depois de `release` e `pr-release`, o job `notify-catalog` envia `repository_dispatch` (`plugin-released`) ao catálogo com o segredo `CATALOG_DISPATCH_TOKEN`. Sem o segredo, ou com falha no envio, o job só avisa e o build continua verde; a execução diária do catálogo pega o build.
+- O job `pr-cleanup` apaga as pré-releases `pr-<N>` de PRs que não estão abertos (o token do catálogo não escreve aqui). O catálogo já ignora esses builds.
+- Saem deste repositório: o job `catalog`, `ci/make_catalog.py`, `tests/test_make_catalog.py`, as chamadas dele no CI e no `CMakeLists.txt`, e a release `catalog`.
 
 <a id="este-log"></a>
 

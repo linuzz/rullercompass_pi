@@ -31,8 +31,9 @@ Manager importa:
   binários daquela versão.
 - `pr-<N>` (pré-release): os tarballs do pull request `N` deste repositório,
   para teste. Some quando o PR fecha. A `latest` não muda em pull request.
-- `catalog`: o catálogo de plugins `ocpn-plugins.xml`. Ver
-  [Instalar pelo catálogo de plugins](#instalar-pelo-catálogo-de-plugins).
+
+O catálogo de plugins fica num repositório próprio. Ver
+[Instalar pelo catálogo de plugins](#instalar-pelo-catálogo-de-plugins).
 
 ## O que aparece na carta
 
@@ -272,9 +273,12 @@ os tarballs Ubuntu, Flatpak e Android: a tag `v*` vira uma release com esse nome
 a `main` (ou o disparo manual) atualiza a release contínua **Latest Windows
 Win32 build** (tag `latest`), sobrescrevendo os assets. Um disparo manual
 fora da `main` não publica. Em pull request a `latest` não é alterada: os
-tarballs do PR vão para a pré-release `pr-<N>`, e o job **Catálogo de
-plugins** refaz o `ocpn-plugins.xml` (`ci/make_catalog.py`) com a `main` e os
-PRs abertos. O mesmo workflow compila o `.so`, os testes e o
+tarballs do PR vão para a pré-release `pr-<N>`. Depois, o job **Avisar o
+catálogo compartilhado** pede ao
+[opencpn-plugin-catalog](https://github.com/linuzz/opencpn-plugin-catalog)
+que refaça o `ocpn-plugins.xml` com a `main` e os PRs abertos, e o job
+**Apagar pré-releases de PRs fechados** limpa as `pr-<N>` de PRs fechados.
+O mesmo workflow compila o `.so`, os testes e o
 tarball Ubuntu no 24.04, o tarball Flatpak dentro do OpenCPN do Flathub, e
 o tarball Android arm64 com o NDK.
 
@@ -366,17 +370,22 @@ lista abaixo quando ela não cabe ao lado.
 
 ## Instalar pelo catálogo de plugins
 
-Um catálogo próprio lista o build da `main` e os builds dos pull requests
-abertos, nos quatro alvos (Windows Win32, Ubuntu, Flatpak, Android arm64).
-O Plugin Manager instala e atualiza por ele, sem baixar nem importar
-arquivo. No Android é o caminho mais simples: o **Importar plugin** não
-enxerga a pasta Downloads.
+O catálogo compartilhado
+[opencpn-plugin-catalog](https://github.com/linuzz/opencpn-plugin-catalog)
+lista o build da `main` e os builds dos pull requests abertos, nos quatro
+alvos (Windows Win32, Ubuntu, Flatpak, Android arm64), deste plugin e dos
+outros plugins do linuzz. O Plugin Manager instala e atualiza por ele, sem
+baixar nem importar arquivo. No Android é o caminho mais simples: o
+**Importar plugin** não enxerga a pasta Downloads.
 
 A URL é fixa:
 
 ```
-https://github.com/linuzz/rullercompass_pi/releases/download/catalog/ocpn-plugins.xml
+https://github.com/linuzz/opencpn-plugin-catalog/releases/download/catalog/ocpn-plugins.xml
 ```
+
+A URL antiga (`.../rullercompass_pi/releases/download/catalog/...`) não
+existe mais: troque-a pela nova em cada aparelho.
 
 Uma vez em cada aparelho:
 
@@ -422,7 +431,8 @@ Depois, **Atualizar catálogo de plugins** traz o que for novo.
   Depois use **Atualizar** pelo catálogo.
 - No Android, **Desinstalar** fechou o OpenCPN no teste com a 1.0.17 e o
   plugin continuou instalado.
-- Quando o PR fecha, com ou sem merge, as entradas dele saem do catálogo.
+- Quando o PR fecha, com ou sem merge, as entradas dele saem do catálogo na
+  próxima execução dele (logo após o build, ou na execução diária).
 - PR de fork não entra no catálogo (o GitHub não dá permissão de escrita a
   ele).
 - Enquanto o catálogo personalizado está ativo, os plugins oficiais somem
