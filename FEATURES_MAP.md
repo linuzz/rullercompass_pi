@@ -14,7 +14,7 @@ Formato: item · onde fica (só quando há um arquivo ou símbolo do plugin) · 
 - Build Win32 para o OpenCPN 5.12 oficial, metadata do Plugin Manager, português legível · [1.0.1](FEATURES_LOG.md#v101-win32)
 - Rótulos na orientação certa, no OpenGL e no DC · `RenderOverlay`, `RenderGLOverlay` · [1.0.2](FEATURES_LOG.md#v102-rotulos)
 - Release contínua `latest` e tags `v*`, publicadas só pela `main` e pelas tags · `.github/workflows/build-windows.yml` · [1.0.0, release](FEATURES_LOG.md#v100-release), [catálogo](FEATURES_LOG.md#catalogo)
-- Catálogo de plugins próprio em URL fixa, com a `main` e os PRs abertos nos quatro alvos · `ci/make_catalog.py` · [catálogo](FEATURES_LOG.md#catalogo)
+- Catálogo de plugins compartilhado (`linuzz/opencpn-plugin-catalog`) em URL fixa, com a `main` e os PRs abertos nos quatro alvos; este repositório avisa o catálogo e apaga as `pr-<N>` de PRs fechados · `.github/workflows/build-windows.yml` (`notify-catalog`, `pr-cleanup`) · [catálogo compartilhado](FEATURES_LOG.md#catalogo-compartilhado), [catálogo](FEATURES_LOG.md#catalogo)
 - Limpeza dos assets antigos da `latest` antes de publicar · [PR #5](FEATURES_LOG.md#pr5-latest)
 - Botão de modo para acoplar régua e compasso · [1.0.3, acoplar](FEATURES_LOG.md#v103-acoplar), [1.0.19, botões de modo](FEATURES_LOG.md#v1019-modos)
 - Snap com `Shift` ou botão de modo, na tangente ou no centro · [1.0.3, snap](FEATURES_LOG.md#v103-snap), [1.0.19, botões de modo](FEATURES_LOG.md#v1019-modos)
