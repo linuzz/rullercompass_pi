@@ -72,6 +72,7 @@ O que esse plugin é, e o que continua valendo:
 - Um clique fora da ferramenta, o botão do meio e a roda do mouse continuam com o pan e o zoom normais da carta.
 - O painel, a marcação, o raio, as âncoras e a posição da janela são gravados no `wxFileConfig` do OpenCPN, em `/PlugIns/navtools_pi`. Acoplar, grudar e ajustar raio/ângulo também ficam gravados (1.0.3 e 1.0.5). Travar na carta não fica gravado.
 - O workflow `.github/workflows/build-windows.yml` dispara em `push` na `main`, em `pull_request` e em `workflow_dispatch`, com build de Windows e de Linux e com upload dos artefatos `.dll` e `.tar.gz`. O alvo Windows x64 desse primeiro pedido foi substituído pelo Win32 na 1.0.1. O job de Linux permanece.
+- **Correção de defeito, não modificação** (relatada pelo Linus em 2026-12-08): atualizar o plugin pelo Plugin Manager fechava o OpenCPN. `DeInit()` chamava `Destroy()` no painel, que adia a exclusão para depois de o OpenCPN descarregar a biblioteca. `DeInit()` passa a esconder e excluir o painel antes de retornar, e os destrutores do painel e dos campos numéricos excluem os controles filhos enquanto os próprios membros ainda existem. O que o painel faz, mostra e grava não muda. A versão sobe para `1.0.20`, para o Plugin Manager tratar o pacote corrigido como atualização.
 
 O arraste descrito na 1.0.0 (mover pela linha, pela cruz ou pela circunferência sem mudar marcação nem raio) foi substituído pela [1.0.5](#v105-arraste).
 

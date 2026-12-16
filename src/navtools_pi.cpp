@@ -340,8 +340,11 @@ bool navtools_pi::DeInit() {
         m_tool_id = -1;
     }
     if (m_panel) {
+        // delete na hora: Destroy() adia a exclusão para o tempo ocioso, e numa
+        // atualização o OpenCPN já descarregou a biblioteca até lá.
         m_panel->AllowDestroy();
-        m_panel->Destroy();
+        m_panel->Hide();
+        delete m_panel;
         m_panel = nullptr;
     }
     return true;
@@ -357,7 +360,7 @@ int navtools_pi::GetAPIVersionMajor() { return 1; }
 int navtools_pi::GetAPIVersionMinor() { return 18; }
 int navtools_pi::GetPlugInVersionMajor() { return 1; }
 int navtools_pi::GetPlugInVersionMinor() { return 0; }
-int navtools_pi::GetPlugInVersionPatch() { return 19; }
+int navtools_pi::GetPlugInVersionPatch() { return 20; }
 int navtools_pi::GetPlugInVersionPost() { return 0; }
 const char* navtools_pi::GetPlugInVersionPre() { return ""; }
 const char* navtools_pi::GetPlugInVersionBuild() { return ""; }
