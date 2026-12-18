@@ -786,6 +786,13 @@ public:
         }
     }
 
+    // Os filhos saem antes dos membros: os eventos deles usam os membros daqui.
+    ~DecimalSpin() override {
+        m_on_change = nullptr;
+        m_on_navigate = nullptr;
+        DestroyChildren();
+    }
+
     double GetValue() const {
         double parsed = m_value;
         if (ReadText(parsed)) {
@@ -1414,6 +1421,8 @@ NavToolsPanel::NavToolsPanel(wxWindow* parent, NavToolsHost* host, const NavTool
 }
 
 NavToolsPanel::~NavToolsPanel() {
+    // Nenhum evento de um filho chega mais ao plugin.
+    m_host = nullptr;
     m_repaint_timer.Stop();
     if (m_disconnect_keyboard) {
         m_disconnect_keyboard();
@@ -1421,6 +1430,8 @@ NavToolsPanel::~NavToolsPanel() {
     if (m_touch_log) {
         wxEvtHandler::RemoveFilter(m_touch_log.get());
     }
+    // Os controles saem enquanto os membros do painel ainda existem.
+    DestroyChildren();
 }
 
 void NavToolsPanel::AllowDestroy() { m_allow_destroy = true; }

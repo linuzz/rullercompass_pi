@@ -25,6 +25,7 @@ jobs:
     name: DLL Win32 e testes
     if: github.event.action != 'closed'
     runs-on: windows-2022
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -94,6 +95,7 @@ jobs:
           python tests\test_metadata_encoding.py
           python tests\test_i18n.py
           python tests\test_menu_parent.py
+          python tests\test_deinit_delete.py
           python tests\test_mode_icons.py
 
       - name: Plugin e tarball
@@ -120,6 +122,7 @@ jobs:
     name: Testes e plugin .so
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -147,6 +150,7 @@ jobs:
           python3 tests/test_metadata_encoding.py
           python3 tests/test_i18n.py
           python3 tests/test_menu_parent.py
+          python3 tests/test_deinit_delete.py
           python3 tests/test_mode_icons.py
           python3 cmake/check_linux_tarball.py --base-url "${NAVTOOLS_TARBALL_BASE_URL}" build/navtools_pi-*_ubuntu-x86_64-24.04-x86_64.tar.gz
 
@@ -208,6 +212,9 @@ jobs:
       - name: Nenhum wxMenuItem de pai nulo (wxQt)
         run: python3 tests/test_menu_parent.py
 
+      - name: DeInit exclui o painel na hora
+        run: python3 tests/test_deinit_delete.py
+
       - name: Compilar e empacotar
         run: bash ci/build-android-arm64.sh
 
@@ -231,6 +238,7 @@ jobs:
     needs: [windows-win32, linux, linux-flatpak, android-arm64]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -354,6 +362,7 @@ jobs:
     needs: [windows-win32, linux, linux-flatpak, android-arm64]
     if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
